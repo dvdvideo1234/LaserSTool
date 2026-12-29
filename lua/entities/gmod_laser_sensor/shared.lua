@@ -36,20 +36,58 @@ end
  * They must not be written to the wire outputs, because
  * there are present the values measured from the beams
  * Calling `WireWrite` in the getter function is incorrect
- * TODO: Make the sensor output the limit on case nothing
- * TODO: Handle laser inheritance and UpdateOutputs netter
 ]]
-local function getLimit(ent, name)
-  local set = ent["GetInBeam"..name](ent)
-  if(CLIENT) then return set end
-  local val = ent:WireRead(name, true)
-  return math.max(val or set, 0)
+function ENT:GetBeamWidth()
+  if(SERVER) then
+    local width = self:WireRead("Width", true)
+    if(width ~= nil) then width = math.max(width, 0)
+    else width = self:GetInBeamWidth() end
+    self:SetNWFloat("GetInBeamWidth", width)
+    return width
+  else
+    local width = self:GetInBeamWidth()
+    return self:GetNWFloat("GetInBeamWidth", width)
+  end
 end
 
-function ENT:GetBeamWidth() return getLimit(self, "Width") end
-function ENT:GetBeamLength() return getLimit(self, "Length") end
-function ENT:GetBeamDamage() return getLimit(self, "Damage") end
-function ENT:GetBeamForce() return getLimit(self, "Force") end
+function ENT:GetBeamLength()
+  if(SERVER) then
+    local length = self:WireRead("Length", true)
+    if(length ~= nil) then length = math.abs(length)
+    else length = self:GetInBeamLength() end
+    self:SetNWFloat("GetInBeamLength", length)
+    return length
+  else
+    local length = self:GetInBeamLength()
+    return self:GetNWFloat("GetInBeamLength", length)
+  end
+end
+
+function ENT:GetBeamDamage()
+  if(SERVER) then
+    local damage = self:WireRead("Damage", true)
+    if(damage ~= nil) then damage = math.max(damage, 0)
+    else damage = self:GetInBeamDamage() end
+    self:SetNWFloat("GetInBeamDamage", damage)
+    return damage
+  else
+    local damage = self:GetInBeamDamage()
+    return self:GetNWFloat("GetInBeamDamage", damage)
+  end
+end
+
+function ENT:GetBeamForce()
+  if(SERVER) then
+    local force = self:WireRead("Force", true)
+    if(force ~= nil) then force = math.max(force, 0)
+    else force = self:GetInBeamForce() end
+    self:SetNWFloat("GetInBeamForce", force)
+    return force
+  else
+    local force = self:GetInBeamForce()
+    return self:GetNWFloat("GetInBeamForce", force)
+  end
+end
 
 function ENT:GetUnitDirection()
   if(SERVER) then

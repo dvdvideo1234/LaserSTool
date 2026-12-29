@@ -84,6 +84,14 @@ Test("Sensor is turned on by a strong enough beam", function()
   local oS, oL = S.Unit("gmod_laser_sensor", Vector(), Angle(-90, 0, 0)), S.Laser(vL, vF)
   for _, tD in ipairs({{0, true}, {10, true}, {11, false}}) do oS:SetInBeamDamage(tD[1])
     oL:Think(); oS:Think(); expect(oS:GetOn()).to.equal(tD[2]) end end)
+Test("Sensor origin is local and limits how far the beam starts", function()
+  for _, aS in ipairs({Angle(-90, 0, 0), Angle(90, 0, 0)}) do S.Clean()
+    local oS, oL = S.Unit("gmod_laser_sensor", Vector(), aS), S.Laser(vL, vF)
+    for _, tP in ipairs({ -- Point relative to the center, length limit and expected state
+      {vL, 50, true}, {Vector(0, 200, 0), 50, false}, {Vector(0, 200, 0), 250, true}, {Vector(0, 200, 0), 0, true}}) do
+      oS:SetOriginLocal(oS:WorldToLocal(S.Center() + tP[1])); oS:SetInBeamLength(tP[2])
+      oL:Think(); oS:Think(); expect(oS:GetOn()).to.equal(tP[3]) end
+    oS:SetOriginLocal(Vector()); oS:SetInBeamLength(50); oS:Think(); expect(oS:GetOn()).to.equal(true) end end)
 Test("Sensor writes only the beam values to its outputs", function()
   local oS, tW = S.Unit("gmod_laser_sensor", Vector(), Angle(-90, 0, 0)), {}
   oS:SetInBeamWidth(1); oS:SetInBeamLength(1); oS:SetInBeamDamage(1); oS:SetInBeamForce(1)

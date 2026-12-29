@@ -197,8 +197,9 @@ function ENT:UpdateDominant(dom)
     local zorigin, como = morigin:IsZero(), false
     local zdirect, comd = mdirect:IsZero(), false
     if(not zorigin) then -- Check if origin is present
-      como = (morigin:DistToSqr(self.crOrigin) >= mlength^2)
-    end -- No need to calculate square root when zero
+      local worigin = self:LocalToWorld(morigin) -- Beam origin is in world space
+      como = (mlength == 0 or worigin:DistToSqr(self.crOrigin) <= mlength^2)
+    end -- The beam must not start too far. No need to calculate square root
     if(not zdirect) then comd = self.crNormh end
      -- Dominant beam color compare enabled
     if(mcomcor) then
