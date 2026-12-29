@@ -1243,9 +1243,9 @@ end
 function LaserLib.RegisterUnit(uent, mdef, vdef, conv)
   -- Is index is provided populate model and create convars
   local index = math.floor(tonumber(uent.UnitID) or 0); if(index <= 1) then
-    ErrorNoHaltWithStack("Index invalid: "..tostring(iunit)) end
+    ErrorNoHaltWithStack("Index invalid: "..tostring(uent.UnitID)) end
   local usrc = tostring(uent.Folder or ""); if(usrc == "") then
-    ErrorNoHaltWithStack("Name invalid: "..tostring(cunit)) end
+    ErrorNoHaltWithStack("Name invalid: "..tostring(uent.Folder)) end
   local ocas = LaserLib.GetClass(1); if(ocas == "") then
     ErrorNoHaltWithStack("Base empty: "..tostring(ocas)) end
   local ucas = usrc:match(ocas..".+$", 1); if(not ucas or ucas == "") then
@@ -1400,7 +1400,7 @@ function LaserLib.Configure(unit)
   function unit:GetHitPower(norm, trace, beam, bmln, skip)
     local norm, dotm = Vector(norm), DATA.DOTM; norm:Rotate(self:GetAngles())
     local dotv = (beam and math.abs(norm:Dot(beam.VrDirect)) or nil)
-    if(bmln and dotv) then dotv = -2 * math.acos(dotv) / math.pi end
+    if(bmln and dotv) then dotv = 1 - 2 * math.acos(math.min(dotv, 1)) / math.pi end
     if(skip and norm:LengthSqr() < dotm) then return true, dotv end
     local dott = math.abs(norm:Dot(trace.HitNormal))
     return (dott > (1 - dotm)), dotv
@@ -1658,7 +1658,7 @@ function LaserLib.Configure(unit)
     local idx = (tonumber(self.crSorsID) or 0)
     for cnt = 1, set.Size do local wsr = set[cnt]
       if(wsr and wsr.Data) then LaserLib.Clear(wsr.Data, idx + 1) end
-    end; set.Save = nil -- Clear the last top entity
+    end
     return self -- Use coding effective API
   end
 
@@ -1670,10 +1670,11 @@ function LaserLib.Configure(unit)
   function unit:SetArrays(...)
     local set = self.maSetup
     if(not set) then return self end
-    local arg, idx = {...}, self.crSorsID
-    if(set.Save == arg[1]) then return self end
-    if(not set.Save) then set.Save = arg[1] end
-    idx = (tonumber(idx) or 0) + 1
+    local arg, top = {...}, set[1].Data
+    local idx = (tonumber(self.crSorsID) or 0)
+    for cnt = 1, idx do -- Register every source only once
+      if(top[cnt] == arg[1]) then return self end
+    end; idx = idx + 1
     for cnt = 1, set.Size do
       local wsr = set[cnt]
       wsr.Data[idx] = arg[cnt]
@@ -1696,7 +1697,7 @@ function LaserLib.Configure(unit)
       local arr = (idx > 0 and dat or nil)
       if(wsr and dat) then LaserLib.Clear(dat, idx + 1) end
       if(wsr and nam) then self:WireWrite(nam, arr) end
-    end; set.Save = nil; return self
+    end; return self
   end
 end
 
@@ -2145,10 +2146,10 @@ end
  * Good for preventing spam of printing traces for example
 ]]
 function LaserLib.Call(time, func, ...)
-  local tnew = SysTime()
+  local tnew, suc, out = SysTime()
   if((tnew - DATA.TOLD) > time) then
     DATA.TOLD = tnew -- Update time
-    local suc, out = pcall(func, ...)
+    suc, out = pcall(func, ...)
     if(not suc) then ErrorNoHaltWithStack(out) end
   end; return out
 end
@@ -2257,7 +2258,7 @@ end
  * Implements Snell's law for light ray refraction
  * https://en.wikipedia.org/wiki/Refraction
  * Refracts a beam across two mediums by returning the refracted vector
- * Direction formula: [r = eta * d + (eta * cos - sqrt(1 - eta^2 * (1 - cos^2))) * n]
+ * Direction formula: [r = eta * d + (sqrt(1 - eta^2 * (1 - cos^2)) - eta * cos) * n]
  * direct > The incident direction vector from the first medium to the second
  * normal > The surface normal vector from the first medium to the second
  * source > Refraction index of the source medium
@@ -2275,7 +2276,7 @@ function LaserLib.GetRefracted(direct, normal, source, destin)
   if(eta == 1) then return ref, true, true, cos end -- Continue out medium
   local sin = eta * eta * (1 - cos * cos) -- Calculate sin squared
   if(sin > 1) then return LaserLib.GetReflected(direct, normal), false, false, cos end
-  local mar = eta * cos - math.sqrt(1 - sin) -- Calculate trig margin
+  local mar = math.sqrt(1 - sin) - eta * cos -- Calculate trig margin
   nrm:Mul(mar); ref:Mul(eta); ref:Add(nrm); ref:Normalize() -- Adjust direction
   return ref, true, false, cos
 end
@@ -3735,7 +3736,8 @@ end
  * https://wiki.facepunch.com/gmod/Structures/TraceResult
 ]]
 function mtBeam:GetMaterialMiss(mat, trace)
-  local mat, g_srf = (mat or trace.HitTexture), DATA.MATSRF
+  local mat = (mat or trace.HitTexture)
+  local g_mat, g_srf = DATA.MATYPE, DATA.MATSRF
   if(not self:IsMaterial(mat)) then -- String is not material
     mat = g_mat[tostring(trace.MatType)] -- Material lookup
     if(not self:IsMaterial(mat)) then -- No valid material
@@ -4958,7 +4960,7 @@ if(SERVER) then
     -- In case the target is not a unit force it or burn it
     if(not LaserLib.IsUnit(target)) then
       if(force and force > 0 and LaserLib.IsValid(phys)) then
-        if(fcenter) then -- Force relative to mass center
+        if(arg.fcenter) then -- Force relative to mass center
           phys:ApplyForceCenter(direct * force)
         else -- Keep force separate from damage inflicting
           phys:ApplyForceOffset(direct * force, origin)

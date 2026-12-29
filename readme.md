@@ -65,6 +65,36 @@ Small modifications are pushed to the workshop when they are tested. Large
 modifications require a dedicated [PR][ref-git-pr], which, when it gets tested
 and merged, is pushed to the workshop [automatically][ref-ws-publish].
 
+### Testing
+There are two separate checks. They run automatically on [GitHub][ref-actions] when something is pushed or a
+pull request is made:
+
+| Check                      | What it is for                                                         | What it needs |
+|----------------------------|------------------------------------------------------------------------|---------------|
+| [`Tests`][ref-test-src]    | Undefined names, translations and most of the files below              | LuaJIT        |
+| [`GLuaTest`][ref-test-glt] | How the addon works: Refraction, materials, elements and traced beams  | Real server   |
+
+The [GLuaTest][ref-gluatest] files are located in [`data/laseremitter/tools/tests/gluatest`][ref-test-dir]:
+
+| File           | What it tests                                                           |
+|----------------|-------------------------------------------------------------------------|
+| `addon.lua`    | The addon is loaded and every element can be created. Real server only  |
+| `beam.lua`     | Beam power, flags and pushing props                                     |
+| `material.lua` | Reflection and refraction database and surface materials                |
+| `refract.lua`  | Directions and power of reflected and refracted beams                   |
+| `trace.lua`    | Complete beams traced trough props and laser elements                   |
+| `unit.lua`     | Functions shared between the laser elements                             |
+| `sandbox.lua`  | Not a test. Creates the props and elements used by the other files      |
+
+For a quick check without the game, install LuaJIT and run this in the main folder of the repository. Add a name
+at the end to run only one group, for example `trace`:
+```
+luajit data/laseremitter/tools/tests/run.lua
+```
+To use a real server, install [GLuaTest][ref-gluatest] as an addon and copy the `gluatest` folder contents in
+`lua/tests/laseremitter`. The tests start with the server. Do not commit the copied files. When you create a new
+test file, add its name to the list in `run.lua` also, unless it needs a real server.
+
 ### Pull requests
 I am a fan of this tool, so any help I get will be appreciated.
 
@@ -101,3 +131,8 @@ I am a fan of this tool, so any help I get will be appreciated.
 [ref-ws-updt]: https://steamcommunity.com/sharedfiles/filedetails/changelog/2546685571
 [ref-primitive]: https://github.com/shadowscion/Primitive
 [ref-fresnel]: https://en.wikipedia.org/wiki/Fresnel_equations
+[ref-actions]: https://github.com/dvdvideo1234/LaserSTool/actions
+[ref-test-src]: https://github.com/dvdvideo1234/LaserSTool/blob/main/.github/workflows/tests.yml
+[ref-test-glt]: https://github.com/dvdvideo1234/LaserSTool/blob/main/.github/workflows/gluatest.yml
+[ref-test-dir]: https://github.com/dvdvideo1234/LaserSTool/tree/main/data/laseremitter/tools/tests/gluatest
+[ref-gluatest]: https://github.com/CFC-Servers/GLuaTest

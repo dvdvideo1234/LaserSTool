@@ -1,0 +1,16 @@
+name: GLuaTest
+on: [push, pull_request]
+jobs:
+  gluatest:
+    uses: CFC-Servers/GLuaTest/.github/workflows/run_tests.yml@main
+    with:
+      usage-ping: false
+      timeout: "5"
+      # GLuaTest searches only in lua/tests so copy the test files there. It does not download
+      # sub-modules, so the wrapper is added here by using the revision stored in the repository
+      additional-setup: |
+        mkdir -p garrysmod_override/addons/project/lua/tests/laseremitter garrysmod_override/addons/project/lua/laseremitter/wrapper
+        cp project/data/laseremitter/tools/tests/gluatest/*.lua garrysmod_override/addons/project/lua/tests/laseremitter/
+        git clone https://github.com/dvdvideo1234/Wrappers-Gmod.git wrapper
+        git -C wrapper checkout "$(git -C project rev-parse HEAD:lua/laseremitter/wrapper)"
+        cp wrapper/*.lua garrysmod_override/addons/project/lua/laseremitter/wrapper/

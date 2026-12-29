@@ -67,7 +67,7 @@ function ENT:GetFocus()
     return focus
   else
     local focus = self:GetFocusMargin()
-    return self:GetNWFloat("GetFocusMargin", normal)
+    return self:GetNWFloat("GetFocusMargin", focus)
   end
 end
 

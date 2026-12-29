@@ -234,7 +234,7 @@ function ENT:DoBeam(ent, org, dir, bmsr, vdot, indx)
         beam:SetDamage(bmsr.NvDamage / todiv)
         beam:SetForce(bmsr.NvForce  / todiv)
         beam:SetFgDivert(bmsr:GetFgDivert())
-        beam:SetFgTexture(bmsr:SetFgTexture())
+        beam:SetFgTexture(bmsr:GetFgTexture())
         beam:SetBounces(bmsr:GetBounces(true))
   if(self:GetBeamColorSplit() and indx) then
     self:SetColorWave(beam, self.crCount, indx)

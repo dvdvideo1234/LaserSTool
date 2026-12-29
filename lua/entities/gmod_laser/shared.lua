@@ -451,7 +451,6 @@ function ENT:Setup(width      , length      , damage    , material   , dissolveT
 
   table.Merge(self:GetTable(), {
     width        = width,
-    model        = model,
     length       = length,
     damage       = damage,
     material     = material,
@@ -470,7 +469,7 @@ function ENT:Setup(width      , length      , damage    , material   , dissolveT
     enSafeBeam   = enSafeBeam,
     enIgneBeam   = enIgneBeam,
     tranData     = tranData,
-    rayColor     = {r, g, b, a}
+    rayColor     = {LaserLib.GetColorRGBA(rayColor)}
   })
 
   return self
