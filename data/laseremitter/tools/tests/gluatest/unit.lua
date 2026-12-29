@@ -3,6 +3,9 @@
  * Executed by GLuaTest and by data/laseremitter/tools/tests/run.lua
 ]]
 local S = include("tests/laseremitter/sandbox.lua")
+local tClass = {"gmod_laser", "gmod_laser_crystal", "gmod_laser_reflector", "gmod_laser_splitter",
+  "gmod_laser_divider", "gmod_laser_sensor", "gmod_laser_dimmer", "gmod_laser_splitterm", "gmod_laser_portal",
+  "gmod_laser_parallel", "gmod_laser_filter", "gmod_laser_refractor"}
 
 local function Power(oE, nA, bLin) local nR = math.rad(nA) -- Hits the top at this angle
   return oE:GetHitPower(Vector(0, 0, 1), {HitNormal = Vector(0, 0, 1)},
@@ -16,6 +19,12 @@ return {
   beforeEach = function(state) state.Unit = S.Unit("gmod_laser_divider", Vector()) end,
   afterEach = S.Clean,
   cases = {
+    { name = "Laser elements are created without errors", when = S.Ready,
+      func = function()
+        for iD, sC in ipairs(tClass) do local oE = S.Unit(sC, Vector(0, 0, 100))
+          expect(IsValid(oE)).to.equal(true); expect(LaserLib.IsUnit(oE)).to.equal(true)
+          if(oE.Think) then oE:Think() end; expect(IsValid(oE)).to.equal(true); oE:Remove() end
+      end },
     { name = "Hit power is the cosine of the angle", when = S.Ready,
       func = function(state)
         for nA = 0, 90, 15 do local bH, nP = Power(state.Unit, nA)

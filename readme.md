@@ -78,12 +78,12 @@ The [GLuaTest][ref-gluatest] files are located in [`data/laseremitter/tools/test
 
 | File           | What it tests                                                           |
 |----------------|-------------------------------------------------------------------------|
-| `addon.lua`    | The addon is loaded and every element can be created. Real server only  |
+| `addon.lua`    | The addon, its tool and elements are registered. Real server only       |
 | `beam.lua`     | Beam power, flags and pushing props                                     |
 | `material.lua` | Reflection and refraction database and surface materials                |
 | `refract.lua`  | Directions and power of reflected and refracted beams                   |
 | `trace.lua`    | Complete beams traced trough props and laser elements                   |
-| `unit.lua`     | Functions shared between the laser elements                             |
+| `unit.lua`     | Creating the laser elements and the functions shared between them       |
 | `sandbox.lua`  | Not a test. Creates the props and elements used by the other files      |
 
 For a quick check without the game, install LuaJIT and run this in the main folder of the repository. Add a name

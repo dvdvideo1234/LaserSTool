@@ -36,12 +36,12 @@ function S.Laser(vPos, vDir, tSet) -- Working laser having width 4, damage 10 an
   oE:SetBeamTransform({0, Vector(), vDir}); oE:SetBeamLength(tSet.Length or S.Len)
   oE:SetBeamWidth(tSet.Width or 4); oE:SetBeamDamage(tSet.Damage or 10); oE:SetBeamForce(tSet.Force or 100)
   oE:SetBeamMaterial("trails/laser"); oE:SetDissolveType("core"); oE:SetBeamColorRGBA(tSet.Color or Color(255, 255, 255))
-  oE:SetReflectRatio(tSet.Ratio); oE:SetRefractRatio(tSet.Ratio)
+  oE:SetReflectRatio(tobool(tSet.Ratio)); oE:SetRefractRatio(tobool(tSet.Ratio))
   oE:SetBeamDisperse(tSet.Disperse); oE:SetBeamFresnel(tSet.Fresnel); oE:SetOn(true); return oE
 end
 function S.Unit(sClass, vPos, aAng) -- Laser element with its default local vectors
   local oE = S.Entity(sClass, vPos, aAng)
-  if(oE.SetBeamTransform) then oE:SetBeamTransform() end; return oE
+  if(oE.SetBeamTransform) then oE:SetBeamTransform({0}) end; return oE -- Angle is used by the emitter
 end
 function S.Run(oE) -- Trace the beam of a laser and return its final state
   oE:UpdateInit(); return oE:DoBeam()

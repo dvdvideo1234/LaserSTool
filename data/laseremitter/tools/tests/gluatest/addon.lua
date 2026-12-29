@@ -9,7 +9,6 @@ local tClass = {"gmod_laser", "gmod_laser_crystal", "gmod_laser_reflector", "gmo
 
 return {
   groupName = "Laser addon",
-  afterEach = S.Clean,
   cases = {
     { name = "Library is loaded",
       func = function()
@@ -27,12 +26,6 @@ return {
     { name = "There is an empty place for the other tests",
       func = function()
         expect(util.IsValidModel(S.Model)).to.equal(true); expect(S.Ready).to.equal(true)
-      end },
-    { name = "Laser elements are created without errors", when = S.Ready,
-      func = function()
-        for iD, sC in ipairs(tClass) do local oE = S.Unit(sC, Vector())
-          expect(IsValid(oE)).to.equal(true); expect(LaserLib.IsUnit(oE)).to.equal(true)
-          if(oE.Think) then oE:Think() end; expect(IsValid(oE)).to.equal(true); S.Clean() end
       end }
   }
 }
