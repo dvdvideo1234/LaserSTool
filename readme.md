@@ -66,13 +66,14 @@ modifications require a dedicated [PR][ref-git-pr], which, when it gets tested
 and merged, is pushed to the workshop [automatically][ref-ws-publish].
 
 ### Testing
-There are two separate checks. They run automatically on [GitHub][ref-actions] when something is pushed or a
+There are three separate checks. They run automatically on [GitHub][ref-actions] when something is pushed or a
 pull request is made:
 
 | Check                      | What it is for                                                         | What it needs |
 |----------------------------|------------------------------------------------------------------------|---------------|
 | [`Tests`][ref-test-src]    | Undefined names, translations and most of the files below              | LuaJIT        |
 | [`GLuaTest`][ref-test-glt] | How the addon works: Refraction, materials, elements and traced beams  | Real server   |
+| [`CI`][ref-test-lint]      | The coding style of the files used in the game                         | [glualint][ref-glualint] |
 
 The [GLuaTest][ref-gluatest] files are located in [`data/laseremitter/tools/tests/gluatest`][ref-test-dir]:
 
@@ -136,3 +137,5 @@ I am a fan of this tool, so any help I get will be appreciated.
 [ref-test-glt]: https://github.com/dvdvideo1234/LaserSTool/blob/main/.github/workflows/gluatest.yml
 [ref-test-dir]: https://github.com/dvdvideo1234/LaserSTool/tree/main/data/laseremitter/tools/tests/gluatest
 [ref-gluatest]: https://github.com/CFC-Servers/GLuaTest
+[ref-test-lint]: https://github.com/dvdvideo1234/LaserSTool/blob/main/.github/workflows/glualint.yml
+[ref-glualint]: https://github.com/FPtje/GLuaFixer

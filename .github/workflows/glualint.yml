@@ -1,0 +1,20 @@
+name: CI
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
+    - name: Download glualint
+      run: |
+        wget -O glualint.zip https://github.com/FPtje/GLuaFixer/releases/download/1.11.1/glualint-1.11.1-linux.zip
+        unzip glualint.zip
+    - name: Lint
+      # Only the files used in the game. Expression 2 extensions have their own syntax
+      run: |
+        find lua -name '*.lua' -not -path '*/gmod_wire_expression2/*' -print \
+          -exec ./glualint --config .github/workflows/glualint.json {} +

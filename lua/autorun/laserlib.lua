@@ -564,7 +564,7 @@ local function TraceBeam(origin, direct, length, filter, mask, colgrp, iworld, w
   local length  = (tonumber(length) or 0)
   local actype  = g_trace.actiontype[width > 0]
   g_trace.start:Set(origin)
-  g_trace.endpos:Set(direct) 
+  g_trace.endpos:Set(direct)
   if(length > 0) then -- Length argument
     g_trace.endpos:Normalize()
     g_trace.endpos:Mul(length)
