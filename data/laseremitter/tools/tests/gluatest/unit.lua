@@ -60,6 +60,12 @@ return {
         Count(oE, "A", "B", "C"); local nC, nD = Count(oE, "B")
         expect(nC).to.equal(1); expect(nD).to.equal(1); expect(oE.maSetup[1].Data[1]).to.equal("B")
       end },
+    { name = "Restore override does not replace the removal", when = S.Ready,
+      func = function(state) local oE, sHit = state.Unit, ""
+        local fRem = function() sHit = sHit.."remove " end
+        oE.OverrideOnRemove, oE.OverrideOnRestore = fRem, function() sHit = sHit.."restore " end
+        LaserLib.Configure(oE); oE:OnRestore(); oE:OnRemove(); expect(sHit).to.equal("restore remove ")
+      end },
     { name = "Settings are stored for the duplicator", when = S.Ready,
       func = function() local oL = S.Laser(Vector(0, 0, 100), Vector(1, 0, 0))
         oL:Setup(3, 200, 5, "trails/laser", "core", "", "", "", true, false, 50, true, {0}, true, true,

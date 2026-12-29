@@ -1311,7 +1311,7 @@ function LaserLib.Configure(unit)
       function unit:OnRemove(...) self:OverrideOnRemove(...) end
     else function unit:OnRemove(...) self:WireRemove(...) end end
     if(unit.OverrideOnRestore) then
-      function unit:OnRemove(...) self:OverrideOnRestore(...) end
+      function unit:OnRestore(...) self:OverrideOnRestore(...) end
     else function unit:OnRestore(...) self:WireRestored(...) end end
     if(unit.OverridePreEntityCopy) then
       function unit:PreEntityCopy() self:OverridePreEntityCopy() end

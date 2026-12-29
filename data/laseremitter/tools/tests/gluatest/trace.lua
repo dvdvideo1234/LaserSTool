@@ -84,6 +84,15 @@ Test("Sensor is turned on by a strong enough beam", function()
   local oS, oL = S.Unit("gmod_laser_sensor", Vector(), Angle(-90, 0, 0)), S.Laser(vL, vF)
   for _, tD in ipairs({{0, true}, {10, true}, {11, false}}) do oS:SetInBeamDamage(tD[1])
     oL:Think(); oS:Think(); expect(oS:GetOn()).to.equal(tD[2]) end end)
+Test("Sensor writes only the beam values to its outputs", function()
+  local oS, tW = S.Unit("gmod_laser_sensor", Vector(), Angle(-90, 0, 0)), {}
+  oS:SetInBeamWidth(1); oS:SetInBeamLength(1); oS:SetInBeamDamage(1); oS:SetInBeamForce(1)
+  S.Laser(vL, vF):Think(); oS.WireWrite = function(oE, sN, vD) -- Store everything being written
+    tW[sN] = tW[sN] or {}; table.insert(tW[sN], isvector(vD) and Vector(vD) or vD); return oE end; oS:Think()
+  for sN, vD in pairs({Width = 4, Damage = 10, Force = 100}) do
+    expect(#tW[sN]).to.equal(1); expect(tW[sN][1]).to.equal(vD) end
+  for _, sN in ipairs({"Length", "Origin", "Direct", "On"}) do expect(#tW[sN]).to.equal(1) end
+  expect(S.Angle(tW.Direct[1], vF)).to.beLessThan(0.1); expect(oS:GetOn()).to.equal(true) end)
 Test("Dispersion splits white light into components", function()
   S.Prop(S.Glass, Vector(), Angle(0, 30, 0))
   expect(S.Run(S.Laser(vL, vF)):GetBranch().Size).to.equal(0); S.Clean(); S.Prop(S.Glass, Vector(), Angle(0, 30, 0))

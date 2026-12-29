@@ -31,6 +31,26 @@ function ENT:SetBeamTransform()
   return self
 end
 
+--[[
+ * The sensor settings are only the limits being checked
+ * They must not be written to the wire outputs, because
+ * there are present the values measured from the beams
+ * Calling `WireWrite` in the getter function is incorrect
+ * TODO: Make the sensor output the limit on case nothing
+ * TODO: Handle laser inheritance and UpdateOutputs netter
+]]
+local function getLimit(ent, name)
+  local set = ent["GetInBeam"..name](ent)
+  if(CLIENT) then return set end
+  local val = ent:WireRead(name, true)
+  return math.max(val or set, 0)
+end
+
+function ENT:GetBeamWidth() return getLimit(self, "Width") end
+function ENT:GetBeamLength() return getLimit(self, "Length") end
+function ENT:GetBeamDamage() return getLimit(self, "Damage") end
+function ENT:GetBeamForce() return getLimit(self, "Force") end
+
 function ENT:GetUnitDirection()
   if(SERVER) then
     local norm = self:WireRead("Direct", true)
@@ -38,7 +58,6 @@ function ENT:GetUnitDirection()
       norm = self:GetDirectLocal()
     end -- Make sure length is one unit
     self:SetNWVector("GetDirectLocal", norm)
-    self:WireWrite("Direct", norm)
     return norm
   else
     local norm = self:GetDirectLocal()
@@ -51,7 +70,6 @@ function ENT:GetUnitOrigin()
     local opos = self:WireRead("Origin", true)
     if(not opos) then opos = self:GetOriginLocal() end
     self:SetNWVector("GetOriginLocal", opos)
-    self:WireWrite("Origin", opos)
     return opos
   else
     local opos = self:GetOriginLocal()
