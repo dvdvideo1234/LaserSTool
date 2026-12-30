@@ -3,6 +3,7 @@ AddCSLuaFile("shared.lua")
 include("shared.lua")
 
 function ENT:Initialize()
+  self:SetLightingOriginEntity(self) -- Use our position and not the one from the model
   self:UpdateShape()
 end
 

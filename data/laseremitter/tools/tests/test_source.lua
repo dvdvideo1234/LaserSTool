@@ -10,7 +10,7 @@ for _, sN in ipairs({"", "_crystal", "_dimmer", "_divider", "_filter", "_paralle
 -- Provided by the game or by other addons. Add a name here only when it really exists there
 local tKnow = {}
 for s in ([[CLIENT SERVER ENT SWEP TOOL LaserLib WireLib E2Helper CPPI
-  StarGate SeamlessPortals GWEN TOP IN_ATTACK DermaMenu IsMounted LocalPlayer Material Mesh NumModelSkins PrintTable
+  StarGate SeamlessPortals GWEN TOP IN_ATTACK CreateMaterial DermaMenu IsMounted LocalPlayer Material Matrix Mesh NumModelSkins PrintTable
   RunConsoleCommand SetClipboardText cam controlpanel spawnmenu]]):gmatch("%S+") do tKnow[s] = true end
 local function Globals(sN) -- Returns the global names being read and written
   local fN = assert(loadstring(T.Read(sN), "@"..sN)); local tR, tW, tO = {}, {}, {}

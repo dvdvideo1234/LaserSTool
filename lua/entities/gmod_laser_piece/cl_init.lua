@@ -1,6 +1,10 @@
 include("shared.lua")
 
 local gcCUT = Color(45, 40, 36) -- Burned surface
+-- Same as `render.SetColorMaterial`, but it is not translucent. Hides what is behind it
+local gmCUT = CreateMaterial("laseremitter_piece_cut", "UnlitGeneric", {
+  ["$basetexture"] = "color/white", ["$vertexcolor"] = 1, ["$model"] = 1
+})
 
 function ENT:Initialize()
   self:UpdateShape()
@@ -10,6 +14,7 @@ end
 -- https://wiki.facepunch.com/gmod/Entity:PhysicsInitConvex
 function ENT:Think()
   self:UpdateShape()
+  if(self.meMatrix) then self:EnableMatrix("RenderMultiply", self.meMatrix) end
   local pho = self:GetPhysicsObject()
   if(LaserLib.IsValid(pho)) then
     pho:SetPos(self:GetPos()); pho:SetAngles(self:GetAngles())
@@ -38,6 +43,18 @@ function ENT:UpdateCap()
   self.meCap = Mesh(); self.meCap:BuildFromTriangles(tri); return self
 end
 
+--[[
+ * The entity is in the middle of the piece, so the
+ * model must be moved back to match the physics
+]]
+function ENT:UpdateRender()
+  local cen = self:GetShapeCenter()
+  local vmi, vma = self:GetModelRenderBounds()
+  self:SetRenderBounds(vmi - cen, vma - cen)
+  self.meMatrix = Matrix(); self.meMatrix:SetTranslation(cen * -1)
+  return self
+end
+
 function ENT:Draw()
   local pln = self.mePlanes
   if(not pln) then return end
@@ -50,6 +67,6 @@ function ENT:Draw()
   render.EnableClipping(old)
   if(not self.meCap) then return end
   cam.PushModelMatrix(self:GetWorldTransformMatrix())
-  render.SetColorMaterial(); self.meCap:Draw()
+  render.SetMaterial(gmCUT); self.meCap:Draw()
   cam.PopModelMatrix()
 end

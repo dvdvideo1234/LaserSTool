@@ -48,7 +48,7 @@ Test("Rotating a mirror cuts the prop in two", function()
     local tP = Pieces(); expect(#tP).to.equal(2); local nS, tH = 0, {}
     for iD, oE in ipairs(tP) do local oH = oE:GetPhysicsObject(); expect(IsValid(oH)).to.equal(true)
       nS = nS + oH:GetMass(); local nA, nB = Range(oE.meShape, Vector(0, 0, 1)); tH[iD] = nB - nA
-      expect(oE:GetPos():Distance(oP:GetPos())).to.beLessThan(0.01); expect(oE:GetMaterial()).to.equal(S.Wood) end
+      expect(oE:LocalToWorld(oE:GetShapeCenter() * -1):Distance(oP:GetPos())).to.beLessThan(0.01); expect(oE:GetMaterial()).to.equal(S.Wood) end
     expect(nS).to.aboutEqual(nM, 0.5) -- The beam is horizontal so the pieces are above each other
     expect(tH[1] + tH[2]).to.aboutEqual(oP:OBBMaxs().z - oP:OBBMins().z - 1, 0.5)
     oM:SetAngles(Angle(0, 135, 0)) -- The gap must be wide enough for the beam
@@ -66,6 +66,19 @@ Test("Number of cuts is limited", function()
   for iD = 1, nX do oP = LaserLib.CutEntity(oP, Vector(0, 0, 1), -6 + 3 * iD); expect(IsValid(oP)).to.equal(true) end
   expect(#oP.meShape).to.equal(1); expect(#LaserLib.GetPlanes(oP:GetPlanes())).to.equal(nX)
   expect(LaserLib.CutEntity(oP, Vector(1, 0, 0), 0)).to.beNil(); expect(IsValid(oP)).to.equal(true) end)
+Test("Piece position is in its middle", function()
+  local oP = S.Prop(S.Wood, Vector(10, 20, 30)); oP:SetAngles(Angle(20, 30, 40)); local vP = oP:GetPos()
+  local vA, vB = LaserLib.CutEntity(oP, Vector(0, 0, 1), -3)
+  local vF = vA:LocalToWorld(Vector(0, 0, 1)); local vC = LaserLib.CutEntity(vA, Vector(0, 0, 1), 0.5) -- Gap is added
+  expect(IsValid(vC)).to.equal(true)
+  for _, oE in ipairs({vA, vB, vC}) do
+    for _, vN in ipairs({Vector(1, 0, 0), Vector(0, 1, 0), Vector(0, 0, 1)}) do
+      local nA, nB = Range(oE.meShape, vN); expect(nA + nB).to.aboutEqual(0, 0.01) end
+    expect(oE:LocalToWorld(oE:GetShapeCenter() * -1):Distance(vP)).to.beLessThan(0.05) end -- Nothing has moved
+  local tP = LaserLib.GetPlanes(vC:GetPlanes()); local vW = oP:LocalToWorld(tP[1][1] * tP[1][2]) -- Same planes after the second cut
+  expect(vC:WorldToLocal(vW):Dot(tP[1][1])).to.aboutEqual(vC.mePlanes[1][2], 0.05)
+  local nA = Range(vC.meShape, Vector(0, 0, 1)); expect(nA).to.aboutEqual(vC.mePlanes[2][2], 0.05)
+  expect(vC:WorldToLocal(vF).z).to.aboutEqual(nA, 0.05) end) -- Second cut is where it was requested
 Test("Plane outside of the prop leaves it unchanged", function()
   local oP = S.Prop(S.Wood, Vector()); expect(LaserLib.CutEntity(oP, Vector(0, 0, 1), 50)).to.beNil()
   expect(IsValid(oP)).to.equal(true); expect(#Pieces()).to.equal(0) end)

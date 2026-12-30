@@ -93,7 +93,7 @@ for k, v in pairs({
   MAT_SNOW = 74, MAT_SLOSH = 83, MAT_GRATE = 71, MAT_CLIP = 73, MAT_METAL = 77, MAT_VENT = 86, MAT_GLASS = 89,
   MAT_WARPSHIELD = 90, MAT_WOOD = 87, FCVAR_ARCHIVE = 128, FCVAR_NOTIFY = 256, FCVAR_PRINTABLEONLY = 1024,
   FCVAR_REPLICATED = 8192, COLLISION_GROUP_NONE = 0, SOLID_VPHYSICS = 6, MOVETYPE_VPHYSICS = 6, DMG_ENERGYBEAM = 1024,
-  DMG_DISSOLVE = 67108864, RENDERGROUP_BOTH = 8, IN_USE = 32, IN_DUCK = 4, IN_SPEED = 131072, TEXT_ALIGN_CENTER = 1,
+  DMG_DISSOLVE = 67108864, RENDERGROUP_OPAQUE = 7, RENDERGROUP_BOTH = 9, IN_USE = 32, IN_DUCK = 4, IN_SPEED = 131072, TEXT_ALIGN_CENTER = 1,
 }) do _G[k] = v end
 
 ---------------- TYPES ----------------
@@ -191,6 +191,7 @@ E.GetColor = function() return Color(255, 255, 255) end
 E.GetSkin, E.GetRenderMode, E.GetCollisionGroup = function() return 0 end, function() return 0 end, function() return 0 end
 E.NetworkVar = function(s, _, _, k) s["__"..k] = ""
   s["Get"..k] = function(o) return o["__"..k] end; s["Set"..k] = function(o, v) o["__"..k] = v end end
+E.SetLightingOriginEntity = function() end
 E.OBBCenter = function() return Vector() end
 E.BoundingRadius = function() return tSize * math.sqrt(3) / 2 end
 E.LocalToWorld = function(s, v) local r = Vector(v); r:Rotate(s.__ang); r:Add(s.__pos); return r end

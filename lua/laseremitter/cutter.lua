@@ -120,7 +120,7 @@ end
 if(CLIENT) then return end
 
 local gsCLASS  = "gmod_laser_piece"
-local cvMAXCUT = LaserLib.GetData("MAXCUTS")
+local cvMAXCUT = LaserLib.GetData("MAXPCUTS")
 
 --[[
  * Checks whenever the entity can be cut by the player
@@ -156,17 +156,19 @@ function LaserLib.CutEntity(ent, nor, dis, ply)
   for idx = 1, 2 do local pln = set[idx] -- Both sides must have something left
     if(#LaserLib.CutShape(shp, pln[1], pln[2]) == 0) then return end end
   local pie, vol, bas = {}, {}, (ent.GetBaseShape and ent:GetBaseShape() or shp)
+  local cen = (ent.GetShapeCenter and ent:GetShapeCenter() or Vector()) -- Entity to model space
   for idx = 1, 2 do local new, pln = ents.Create(gsCLASS), set[idx]
     local sta = LaserLib.IsValid(new)
     if(sta) then pie[idx] = new
       new:SetModel(ent:GetModel()); new:SetPos(ent:GetPos()); new:SetAngles(ent:GetAngles())
-      new:SetPlanes(LaserLib.AddPlane(str, pln[1], pln[2]))
+      new:SetPlanes(LaserLib.AddPlane(str, pln[1], pln[2] + pln[1]:Dot(cen)))
       new.meBaseShape = bas; new:Spawn()
     end
     if(not (sta and new.meShape)) then -- Creating the physics has failed
       for cnt = 1, idx do if(LaserLib.IsValid(pie[cnt])) then pie[cnt]:Remove() end end
       return nil
-    end; vol[idx] = math.max(new:GetPhysicsObject():GetVolume() or 0, gnEPS)
+    end; new:SetPos(ent:LocalToWorld(new:GetShapeCenter() - cen)) -- Middle of the piece
+    vol[idx] = math.max(new:GetPhysicsObject():GetVolume() or 0, gnEPS)
   end
   for idx = 1, 2 do local new = pie[idx]; local pho = new:GetPhysicsObject()
     new:SetMaterial(ent:GetMaterial()); new:SetColor(ent:GetColor()); new:SetSkin(ent:GetSkin() or 0)
