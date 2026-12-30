@@ -9,6 +9,7 @@ S.Wood = "models/gibs/woodgibs/woodgibs01" -- Stops the beam
 
 function S.Clean() -- Removes everything that is created by the tests
   for _, oE in ipairs(S.Ents) do if(IsValid(oE)) then oE:Remove() end end; S.Ents = {}
+  for _, oE in ipairs(ents.FindByClass("gmod_laser_piece")) do oE:Remove() end
 end
 function S.Center() -- Middle of an empty space having enough room for the beams
   if(S.Pos ~= nil) then return S.Pos or nil end
@@ -37,6 +38,7 @@ function S.Laser(vPos, vDir, tSet) -- Working laser having width 4, damage 10 an
   oE:SetBeamWidth(tSet.Width or 4); oE:SetBeamDamage(tSet.Damage or 10); oE:SetBeamForce(tSet.Force or 100)
   oE:SetBeamMaterial("trails/laser"); oE:SetDissolveType("core"); oE:SetBeamColorRGBA(tSet.Color or Color(255, 255, 255))
   oE:SetReflectRatio(tobool(tSet.Ratio)); oE:SetRefractRatio(tobool(tSet.Ratio))
+  oE:SetBeamCutting(tSet.Cutting)
   oE:SetBeamDisperse(tSet.Disperse); oE:SetBeamFresnel(tSet.Fresnel); oE:SetOn(true); return oE
 end
 function S.Unit(sClass, vPos, aAng) -- Laser element with its default local vectors

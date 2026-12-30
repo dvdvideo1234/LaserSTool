@@ -81,6 +81,7 @@ The [GLuaTest][ref-gluatest] files are located in [`data/laseremitter/tools/test
 |----------------|-------------------------------------------------------------------------|
 | `addon.lua`    | The addon, its tool and elements are registered. Real server only       |
 | `beam.lua`     | Beam power, flags and pushing props                                     |
+| `cutter.lua`   | Cutting props with a moving beam                                        |
 | `material.lua` | Reflection and refraction database and surface materials                |
 | `refract.lua`  | Directions and power of reflected and refracted beams                   |
 | `trace.lua`    | Complete beams traced trough props and laser elements                   |
