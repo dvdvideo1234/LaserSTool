@@ -25,6 +25,8 @@ T.GMod.Read = T.Read
 function T.Library()
   CLIENT, SERVER, LaserLib = false, true, nil
   table.Empty(T.GMod.Ents); table.Empty(T.GMod.Class)
+  include = function(n) if(n:find("cutter.lua", 1, true)) then
+    assert(loadstring(T.Read("lua/"..n), "@"..n))() end end
   assert(loadstring(T.Read("lua/autorun/laserlib.lua"), "@laserlib.lua"))()
   return LaserLib
 end
@@ -64,7 +66,7 @@ function T.Group(sN) -- Run a file in GLuaTest format
   end; include = fOld
 end
 
-for _, sN in ipairs({"refract", "beam", "material", "unit", "trace"}) do
+for _, sN in ipairs({"refract", "beam", "material", "unit", "trace", "cutter"}) do
   if(not arg[1] or sN:find(arg[1], 1, true)) then print(sN.." ( GLuaTest )")
     local bS, vE = pcall(T.Group, sN)
     if(not bS) then nFail = nFail + 1; print("  FAIL  "..tostring(vE)) end
