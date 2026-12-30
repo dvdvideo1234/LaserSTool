@@ -4,10 +4,19 @@
  * It contains the lines where the beam enters and leaves the object
  * All the shapes are lists of convex point clouds in entity local space
 ]]
-local gnGAP = 0.5  -- Half of the gap between the pieces
+local gnGAP = 0.5  -- Smallest half of the gap between the pieces
 local gnMIN = 1    -- Convex parts thinner than this are removed
 local gnEPS = 0.01 -- Distance used to compare points and planes
+local gnSEG = 2000 -- Do not fill models having too many faces at the cut
 local gnOUT = 0.5  -- Forget the beam when it is missing for this long
+
+--[[
+ * Returns the axes of the plane having the given normal vector
+]]
+function LaserLib.GetPlaneAxes(nor)
+  local vx = (math.abs(nor.z) < 0.9) and Vector(0,0,1) or Vector(1,0,0)
+        vx = vx:Cross(nor); vx:Normalize(); return vx, nor:Cross(vx)
+end
 
 --[[
  * Orders the corners of a flat convex polygon. Removes the inner points
@@ -16,9 +25,7 @@ local gnOUT = 0.5  -- Forget the beam when it is missing for this long
 ]]
 local function GetPolygon(set, nor)
   if(#set < 3) then return {} end
-  local vx = (math.abs(nor.z) < 0.9) and Vector(0,0,1) or Vector(1,0,0)
-        vx = vx:Cross(nor); vx:Normalize()
-  local vy, tab = nor:Cross(vx), {}
+  local vx, vy = LaserLib.GetPlaneAxes(nor); local tab = {}
   for idx = 1, #set do local pos = set[idx]
     tab[idx] = {pos:Dot(vx), pos:Dot(vy), pos} end
   table.sort(tab, function(a, b)
@@ -79,6 +86,77 @@ function LaserLib.CutSection(shp, nor, dis)
   for idx = 1, #shp do local sec = GetSection(shp[idx], nor, dis)
     if(#sec > 0) then table.insert(out, sec) end
   end; return out
+end
+
+--[[
+ * Fills the place where the plane crosses a triangle mesh. The mesh may be concave
+ * or have several parts. The area is split to flat strips and the faces are counted
+ * in every one of them to find what is inside. Returns nothing for an open mesh
+ * tri > List of points. Every three of them are a triangle
+]]
+function LaserLib.CutMesh(tri, nor, dis)
+  local vx, vy = LaserLib.GetPlaneAxes(nor)
+  local seg, lev, out = {}, {}, {}
+  local function Cross(a, b, da, db) -- Same order gives the same result for neighbors
+    if(da < db) then a, b, da, db = b, a, db, da end
+    local pos = a + (b - a) * (da / (da - db)); return {pos:Dot(vx), pos:Dot(vy)}
+  end
+  for idx = 1, #tri - 2, 3 do local len, one = {}, nil
+    for cnt = 1, 3 do len[cnt] = nor:Dot(tri[idx + cnt - 1]) - dis end
+    for cnt = 1, 3 do local nxt, prv = cnt % 3 + 1, (cnt + 1) % 3 + 1 -- Corner alone on its side
+      if((len[cnt] >= 0) ~= (len[nxt] >= 0) and (len[cnt] >= 0) ~= (len[prv] >= 0)) then one = {cnt, nxt, prv} end end
+    if(one) then local a, b, c = one[1], one[2], one[3]
+      local va, vb, vc = tri[idx + a - 1], tri[idx + b - 1], tri[idx + c - 1]
+      local sta, fin = Cross(va, vb, len[a], len[b]), Cross(va, vc, len[a], len[c])
+      if(len[a] < 0) then sta, fin = fin, sta end
+      if(sta[2] ~= fin[2]) then local dir = (sta[2] < fin[2]) and 1 or -1
+        if(dir < 0) then sta, fin = fin, sta end
+        table.insert(seg, {sta, fin, dir}); table.insert(lev, sta[2]); table.insert(lev, fin[2])
+      end
+    end
+  end
+  if(#seg == 0 or #seg > gnSEG) then return nil end; table.sort(lev)
+  local function Point(x, y) return vx * x + vy * y + nor * dis end
+  local bot = lev[1]
+  for idx = 2, #lev do local top = lev[idx]
+    if(top - bot > gnEPS) then local mid, row = (bot + top) / 2, {}
+      for cnt = 1, #seg do local a, b = seg[cnt][1], seg[cnt][2]
+        if(a[2] < mid and b[2] > mid) then local rat = (b[1] - a[1]) / (b[2] - a[2])
+          local function Side(y) return a[1] + rat * (math.Clamp(y, a[2], b[2]) - a[2]) end
+          table.insert(row, {Side(mid), Side(bot), Side(top), seg[cnt][3]})
+        end
+      end; table.sort(row, function(a, b) return a[1] < b[1] end)
+      local sum, sta = 0, nil
+      for cnt = 1, #row do local new = row[cnt]
+        if(sum == 0) then sta = new end; sum = sum + new[4]
+        if(sum == 0) then table.insert(out, {Point(sta[2], bot),
+          Point(new[2], bot), Point(new[3], top), Point(sta[3], top)}) end
+      end; if(sum ~= 0) then return nil end; bot = top
+    end
+  end; return out
+end
+
+--[[
+ * Returns only the part of a flat polygon which is in front of the plane
+]]
+function LaserLib.CutPolygon(pol, nor, dis)
+  local out = {}
+  for idx = 1, #pol do local a, b = pol[idx], pol[idx % #pol + 1]
+    local da, db = nor:Dot(a) - dis, nor:Dot(b) - dis
+    if(da >= 0) then table.insert(out, a) end
+    if((da >= 0) ~= (db >= 0)) then table.insert(out, a + (b - a) * (da / (da - db))) end
+  end; return ((#out >= 3) and out or {})
+end
+
+--[[
+ * Returns the total area of a list of flat polygons
+]]
+function LaserLib.GetPolygonArea(set)
+  local sum = 0
+  for idx = 1, #set do local pol, vec = set[idx], Vector()
+    for cnt = 2, #pol - 1 do vec = vec + (pol[cnt] - pol[1]):Cross(pol[cnt + 1] - pol[1]) end
+    sum = sum + vec:Length() / 2
+  end; return sum
 end
 
 --[[
@@ -143,18 +221,23 @@ end
  * nor > Local plane normal vector
  * dis > Local plane distance from the entity origin
  * ply > Player owning the laser
+ * wid > Beam width. The gap between the pieces is the same
  * Returns the two pieces
 ]]
-function LaserLib.CutEntity(ent, nor, dis, ply)
+function LaserLib.CutEntity(ent, nor, dis, ply, wid)
   if(not LaserLib.CanCut(ent, ply)) then return end
   local phy, shp = ent:GetPhysicsObject(), LaserLib.GetShape(ent)
   if(not shp) then return end
   local own = LaserLib.IsValid(ply) and ply:IsPlayer()
   if(own and not ply:CheckLimit("props")) then return end
   local str = (ent.GetPlanes and ent:GetPlanes() or "")
-  local set = {{Vector(nor), dis + gnGAP}, {nor * -1, gnGAP - dis}}
-  for idx = 1, 2 do local pln = set[idx] -- Both sides must have something left
-    if(#LaserLib.CutShape(shp, pln[1], pln[2]) == 0) then return end end
+  local gap, set = math.max((wid or 0) / 2, gnGAP), nil
+  while(not set) do set = {{Vector(nor), dis + gap}, {nor * -1, gap - dis}}
+    for idx = 1, 2 do local pln = set[idx] -- Both sides must have something left
+      if(#LaserLib.CutShape(shp, pln[1], pln[2]) == 0) then
+        if(gap <= gnGAP) then return end; set = nil; break end end
+    if(not set) then gap = math.max(gap / 2, gnGAP) end -- Beam is too wide for this prop
+  end
   local pie, vol, bas = {}, {}, (ent.GetBaseShape and ent:GetBaseShape() or shp)
   local cen = (ent.GetShapeCenter and ent:GetShapeCenter() or Vector()) -- Entity to model space
   for idx = 1, 2 do local new, pln = ents.Create(gsCLASS), set[idx]
@@ -193,19 +276,20 @@ end
  * target > Entity being hit
  * origin > World position where the beam hits
  * direct > World direction of the last beam segment
+ * width  > Beam width where the target is hit
 ]]
-function LaserLib.CutSample(laser, target, origin, direct, ply)
+function LaserLib.CutSample(laser, target, origin, direct, ply, width)
   if(not LaserLib.CanCut(target, ply)) then return end
   local set = laser.meCuts or {}; laser.meCuts = set
   local pos = target:WorldToLocal(origin)
   local aim = target:WorldToLocal(origin + direct) - pos; aim:Normalize()
   local smp = set[target]
   if(not smp) then -- Beam enters the target
-    set[target] = {Org = pos, Dir = aim, Pos = pos, Aim = aim, Step = 0, Hit = true, Time = CurTime(), Ply = ply}
+    set[target] = {Org = pos, Dir = aim, Pos = pos, Aim = aim, Step = 0, Hit = true, Time = CurTime(), Ply = ply, Wid = width}
   else -- Store the biggest beam movement across its direction
     local mov = pos - smp.Pos; mov = mov - aim * mov:Dot(aim)
     smp.Step = math.max(smp.Step, mov:Length())
-    smp.Pos, smp.Aim, smp.Hit, smp.Time, smp.Ply = pos, aim, true, CurTime(), ply
+    smp.Pos, smp.Aim, smp.Hit, smp.Time, smp.Ply, smp.Wid = pos, aim, true, CurTime(), ply, width
   end
 end
 
@@ -240,7 +324,7 @@ function LaserLib.CutUpdate(laser)
       if(LaserLib.IsValid(target) and (CurTime() - smp.Time) < gnOUT) then
         local shp = LaserLib.GetShape(target)
         local nor, dis = nil, nil; if(shp) then nor, dis = LaserLib.CutFind(shp, smp) end
-        if(nor) then LaserLib.CutEntity(target, nor, dis, smp.Ply) end
+        if(nor) then LaserLib.CutEntity(target, nor, dis, smp.Ply, smp.Wid) end
       end
     end
   end

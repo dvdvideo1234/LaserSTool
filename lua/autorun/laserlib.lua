@@ -76,7 +76,7 @@ DATA.ZSPLITER = CreateConVar(DATA.TOOL.."_zspliter"  , 1    , DATA.FGSRVCN, "Con
 DATA.ENSOUNDS = CreateConVar(DATA.TOOL.."_ensounds"  , 1    , DATA.FGSRVCN, "Trigger this to enable or disable redirection sounds")
 DATA.DAMAGEDT = CreateConVar(DATA.TOOL.."_damagedt"  , 0.1  , DATA.FGSRVCN, "The time frame to pass between the beam damage cycles", 0, 10)
 DATA.VESFBEAM = CreateConVar(DATA.TOOL.."_vesfbeam"  , 150  , DATA.FGSRVCN, "Controls the beam safety velocity for player pushed aside", 0, 600)
-DATA.MAXPCUTS  = CreateConVar(DATA.TOOL.."_maxcuts"   , 2    , DATA.FGSRVCN, "Maximum times the same prop can be cut by a laser. Zero disables cutting", 0, 6)
+DATA.MAXPCUTS = CreateConVar(DATA.TOOL.."_maxpcuts"  , 2    , DATA.FGSRVCN, "Maximum times the same prop can be cut by a laser. Zero disables cutting", 0, 6)
 DATA.IGENTMBM = CreateConVar(DATA.TOOL.."_igentmbm"  , 10   , DATA.FGSRVCN, "Controls the beam fire hazard duration for flaming entities", 0, 60)
 DATA.NRASSIST = CreateConVar(DATA.TOOL.."_nrassist"  , 1000 , DATA.FGSRVCN, "Controls the area that is searched when drawing assist", 0, 10000)
 DATA.TIMEASYN = CreateConVar(DATA.TOOL.."_timeasync" , 0.2  , DATA.FGSRVCN, "Controls the time delta checked for asynchronous events", 0, 5)
@@ -4980,7 +4980,7 @@ if(SERVER) then
         else
           self:DoIgnite(arg)
           if(arg.cutting) then -- The plane is defined by the beam movement
-            LaserLib.CutSample(laser, target, arg.origin, direct, arg.attacker)
+            LaserLib.CutSample(laser, target, arg.origin, direct, arg.attacker, self.NvWidth)
           end
         end
       end -- Target is not unit. Check emiter safety
