@@ -297,6 +297,8 @@ DATA.REFRACT = {
   [""]                                          = false, -- Disable empty materials
   ["**empty**"]                                 = false, -- Disable empty world materials
   ["**studio**"]                                = false, -- Disable empty prop materials
+  ["watermelon"]                                = false, -- Disable solid surface type containing `water`
+  ["models/props_junk/watermelon01"]            = false, -- Disable solid material containing `water`
   ["air"]                                       = {1.000, 1.000, Con = CONTENTS_EMPTY      }, -- Air refraction index
   ["water"]                                     = {1.333, 0.955, Con = CONTENTS_WATER      }, -- Water refraction index
   ["slime"]                                     = {1.387, 0.731, Con = CONTENTS_SLIME      }, -- Slime refraction index
@@ -5212,8 +5214,13 @@ function mtBeam:Run(iStg)
     if(self:IsFirst()) then -- Initial start so the beam separates from the laser
       self.TeFilter = nil -- The trace starts inside solid, switch content medium
       if(trace.StartSolid) then -- The beam starts in solid map environment
-        if(not self:SetRefractContent(trace.Contents, trace)) then -- Switch medium via trace content
-          self:SetRefractContent(util.PointContents(self.VrOrigin), trace) -- Trace contents not matched
+        if(not self:SetRefractContent(trace.Contents, trace) and -- Switch medium via trace content
+           not LaserLib.IsValid(target)) -- Entities use their material to search in `DATA.REFRACT`
+        then -- In case the entity refract connents has failed or the target is not entity at all
+          local mcons = util.PointContents(self.VrOrigin) -- Map contents. Entities are not included
+          if(mcons ~= CONTENTS_EMPTY) then -- The beam starts in solid so empty does not mean air
+            self:SetRefractContent(mcons, trace) -- Trace contents not matched
+          end -- Not transparent according to the contents
         end -- Switch medium via content finished. When not located medium is unchanged
       end -- Resample the trace result and update hit status via contents
     else -- We have water surface defined and we are not refracting

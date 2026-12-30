@@ -30,6 +30,18 @@ Test("Refraction power ratio is optional", function()
   expect(S.Run(S.Laser(vL, vF)):GetDamage()).to.aboutEqual(10, 0.001); S.Clean()
   S.Prop("models/dog/eyeglass", Vector())
   expect(S.Run(S.Laser(vL, vF, {Ratio = true})):GetDamage()).to.aboutEqual(10 * tR[2] ^ 2, 0.001) end)
+Test("Beam which starts inside a prop passes only when it is transparent", function()
+  for _, tP in ipairs({{"", false}, {S.Wood, false}, {S.Glass, true}}) do S.Clean()
+    local oL = S.Laser(Vector(), vF); local nS = oL:OBBMaxs().x
+    local oP = S.Prop(tP[1], Vector(1.7 * nS, 0, 0)) -- The beam exit is inside the prop
+    local oW = S.Prop(S.Wood, Vector(150, 0, 0)); local oB = S.Run(oL)
+    expect(oB:GetTarget().Entity == (tP[2] and oW or oP)).to.equal(true) end end)
+Test("Water around a solid prop does not make it transparent", function()
+  local oL = S.Laser(Vector(), vF); local nS = oL:OBBMaxs().x
+  local oP, fC = S.Prop("", Vector(1.7 * nS, 0, 0)), util.PointContents
+  util.PointContents = function() return CONTENTS_WATER end -- Everything is under water
+  local bS, oB = pcall(S.Run, oL); util.PointContents = fC
+  expect(bS).to.equal(true); expect(oB:GetTarget().Entity == oP).to.equal(true) end)
 Test("Mirror prop reflects the beam", function()
   S.Prop(S.Mirror, Vector(), Angle(0, 30, 0))
   expect(S.Angle(Last(S.Run(S.Laser(vL, vF))), vF)).to.aboutEqual(120, 0.1) end)
