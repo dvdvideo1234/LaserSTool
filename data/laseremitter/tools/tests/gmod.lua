@@ -89,7 +89,7 @@ function A:Normalize() for _, k in ipairs({"p", "y", "r"}) do self[k] = (self[k]
 ---------------- ENUMERATORS ----------------
 for k, v in pairs({
   CONTENTS_EMPTY = 0, CONTENTS_SOLID = 1, CONTENTS_WINDOW = 2, CONTENTS_SLIME = 16, CONTENTS_WATER = 32,
-  CONTENTS_TRANSLUCENT = 268435456, MASK_ALL = 4294967295, MASK_SOLID = 33570827, SURF_WARP = 8, SURF_TRANS = 16,
+  CONTENTS_TRANSLUCENT = 268435456, MASK_ALL = 4294967295, MASK_SOLID_BRUSHONLY = 16395, MASK_SOLID = 33570827, SURF_WARP = 8, SURF_TRANS = 16,
   MAT_SNOW = 74, MAT_SLOSH = 83, MAT_GRATE = 71, MAT_CLIP = 73, MAT_METAL = 77, MAT_VENT = 86, MAT_GLASS = 89,
   MAT_WARPSHIELD = 90, MAT_WOOD = 87, FCVAR_ARCHIVE = 128, FCVAR_NOTIFY = 256, FCVAR_PRINTABLEONLY = 1024,
   FCVAR_REPLICATED = 8192, COLLISION_GROUP_NONE = 0, SOLID_VPHYSICS = 6, MOVETYPE_VPHYSICS = 6, DMG_ENERGYBEAM = 1024,
@@ -197,7 +197,7 @@ E.BoundingRadius = function() return tSize * math.sqrt(3) / 2 end
 E.LocalToWorld = function(s, v) local r = Vector(v); r:Rotate(s.__ang); r:Add(s.__pos); return r end
 E.WorldToLocal = function(s, v) local d, f, g, u = v - s.__pos, basis(s.__ang)
   return Vector(d:Dot(f), -d:Dot(g), d:Dot(u)) end
-E.GetCreator, E.GetOwner = none, none
+E.GetCreator, E.GetOwner, E.DeleteOnRemove, E.DontDeleteOnRemove = none, none, none, none
 E.GetPhysicsObject = function(s) return s.__phys end
 E.Health, E.TakeDamageInfo, E.IsOnFire = function() return 100 end, none, function() return false end
 E.Spawn = function(s) if(s.Initialize) then s:Initialize() else s:PhysicsInit() end end
@@ -295,13 +295,33 @@ util = {
     return o + d * math.max(t0, 0), n or Vector(), math.max(t0, 0) / l end,
   IntersectRayWithPlane = function(o, d, p, n) local c = d:Dot(n); if(math.abs(c) < 1e-9) then return nil end
     local t = (p - o):Dot(n) / c; if(t < 0) then return nil end; return o + d * t end,
-  AddNetworkString = none, Effect = none
+  AddNetworkString = none, Effect = none, IsInWorld = function() return true end
 }
 
 ---------------- EVERYTHING ELSE ----------------
 for _, n in ipairs({"game", "draw", "vgui", "undo", "timer", "render", "surface", "construct", "constraint", "duplicator",
   "hook", "net", "resource", "killicon", "numpad", "cvars", "concommand", "language", "cleanup", "sound", "file"}) do
   _G[n] = setmetatable({}, {__index = function() return none end}) end
+local oWorld = setmetatable({__id = 0, __class = "worldspawn", __pos = Vector(), __ang = Angle()}, {__index = E})
+oWorld.IsWorld, oWorld.IsValid = function() return true end, function() return false end
+game.GetWorld = function() return oWorld end
+-- Constraints only store their data. Names and arguments are the same as in the game
+duplicator.ConstraintType = {}
+for n, a in pairs({Weld = "Ent1 Ent2 Bone1 Bone2 forcelimit nocollide deleteonbreak", NoCollide = "Ent1 Ent2 Bone1 Bone2 disableOnRemove",
+  Rope = "Ent1 Ent2 Bone1 Bone2 LPos1 LPos2 length addlength forcelimit width material rigid color",
+  Axis = "Ent1 Ent2 Bone1 Bone2 LPos1 LPos2 forcelimit torquelimit friction nocollide LocalAxis DontAddTable",
+  Ballsocket = "Ent1 Ent2 Bone1 Bone2 LPos forcelimit torquelimit nocollide"}) do
+  local tA = {}; for k in a:gmatch("%S+") do table.insert(tA, k) end
+  constraint[n] = function(...) local c, v = ents.Create("phys_constraint"), {...}; c.__con = {Type = n}
+    for i, k in ipairs(tA) do c.__con[k] = v[i] end
+    if(n == "Axis" and not c.__con.LocalAxis) then
+      c.__con.LocalAxis = c.__con.Ent1:WorldToLocal(c.__con.Ent2:LocalToWorld(c.__con.LPos2)) end
+    for _, e in ipairs(c.__con.Ent1 == c.__con.Ent2 and {c.__con.Ent1} or {c.__con.Ent1, c.__con.Ent2}) do
+      e.Constraints = e.Constraints or {}; table.insert(e.Constraints, c) end; return c end
+  duplicator.ConstraintType[n] = {Func = constraint[n], Args = tA}
+end
+constraint.GetTable = function(e) local r = {}; for _, c in ipairs(e.Constraints or {}) do local t = {Constraint = c}
+  for k, v in pairs(c.__con) do t[k] = v end; table.insert(r, t) end; return r end
 local tFile = {} -- Files are kept in the memory
 file.Append = function(n, s) tFile[n] = (tFile[n] or "")..s end
 file.Read = function(n) return tFile[n] end

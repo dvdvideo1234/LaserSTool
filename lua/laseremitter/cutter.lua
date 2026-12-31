@@ -22,6 +22,7 @@ local gnOFF = 0.2  -- Distance to the surface, so the hot trail is not hidden by
 local gnMRK = 1    -- Distance between the points of the hot trail
 local gnSND = 0.1  -- Send the hot trail to the players after this many seconds
 local gsMARK = "laseremitter_cutmark" -- Network message for the hot trail
+local gnTCH = 8    -- Biggest distance to the world when finding where the object touches it
 local gnOUT = 0.5  -- Forget the beam when it is missing for this long
 
 local gnMAX = 10000000 -- Maximum loop cycles for one cut. Reaching it raises an error
@@ -602,6 +603,106 @@ function LaserLib.CanCut(ent, ply)
   end; return (hook.Run("LaserCanCut", ent, ply) ~= false)
 end
 
+-- Constraints which are moved to the pieces. True adds the constraint to both of them
+local gtLINK = {Rope = false, Elastic = false, Slider = false, Axis = false, Motor = false, Weld = false,
+  Ballsocket = false, AdvBallsocket = false, Pulley = false, Winch = false, Hydraulic = false,
+  Muscle = false, NoCollide = true, Keepupright = true}
+
+--[[
+ * Returns the place where the entity touches the world. This is needed for
+ * the constraints which do not remember their position, like the weld
+]]
+local function GetTouch(ent, shp)
+  local cen, low, all = ent:LocalToWorld(ent:OBBCenter()), math.huge, {}
+  for idx = 1, #shp do for cnt = 1, #shp[idx] do local pos = ent:LocalToWorld(shp[idx][cnt])
+    local dir = pos - cen; local len = dir:Length(); dir:Normalize()
+    local tra = util.TraceLine({start = cen, endpos = pos + dir * gnTCH, mask = MASK_SOLID_BRUSHONLY})
+    if(tra.Hit and not tra.StartSolid) then local gap = tra.HitPos:Distance(cen) - len
+      low = math.min(low, gap); table.insert(all, {pos, gap}) end
+  end end
+  local mid, num = Vector(), 0 -- Use the middle of the closest points
+  for idx = 1, #all do if(all[idx][2] < low + 1) then mid, num = mid + all[idx][1], num + 1 end end
+  if(num > 0) then return mid / num end
+end
+
+--[[
+ * Returns the place where the constraint is attached to the entity
+ * con > Constraint data
+ * idx > Index of the entity in the constraint
+]]
+local function GetAttach(ent, shp, con, idx)
+  local pos = con["LPos"..idx]; if(pos) then return ent:LocalToWorld(pos) end
+  local oth = con[(idx == 1) and "Ent2" or "Ent1"]
+  if(con.LPos and con.Ent2 and (con.Ent2:IsWorld() or LaserLib.IsValid(con.Ent2))) then
+    return con.Ent2:LocalToWorld(con.LPos) end -- Ball socket uses the second entity
+  if(not oth) then return nil end; if(oth:IsWorld()) then return GetTouch(ent, shp) end
+  if(not LaserLib.IsValid(oth)) then return nil end -- The closest point from the other entity
+  local vec, vmi, vma = oth:WorldToLocal(ent:LocalToWorld(ent:OBBCenter())), oth:OBBMins(), oth:OBBMaxs()
+  return oth:LocalToWorld(Vector(math.Clamp(vec.x, vmi.x, vma.x),
+    math.Clamp(vec.y, vmi.y, vma.y), math.Clamp(vec.z, vmi.z, vma.z)))
+end
+
+--[[
+ * Creates the constraint again and replaces the entity being cut with its piece
+ * The entity is not moved, so all the positions in the world are the same
+ * pie > The piece for every end of the constraint
+]]
+local function MoveLink(ent, con, pie, ply)
+  local fac, arg = duplicator.ConstraintType[con.Type], {}
+  local function Get(pos, new) return new:WorldToLocal(ent:LocalToWorld(pos)) end
+  for idx = 1, #fac.Args do local key = fac.Args[idx]; local val = con[key]
+    local cnt = tonumber(key:match("^Ent(%d)$")); if(cnt and pie[cnt]) then val = pie[cnt] end
+    cnt = tonumber(key:match("^LPos(%d)$")); if(cnt and pie[cnt] and val) then val = Get(val, pie[cnt]) end
+    if(key == "LPos" and pie[2] and val) then val = Get(val, pie[2]) end
+    if(key == "LocalAxis" and pie[1] and val) then val = Get(val, pie[1]) end
+    if(key == "pl" and not LaserLib.IsValid(val)) then val = ply end
+    if(val == nil) then val = false end; arg[idx] = val -- The same as the duplicator
+  end
+  local new = fac.Func(unpack(arg, 1, #fac.Args)); if(not LaserLib.IsValid(new)) then return nil end
+  if(LaserLib.IsValid(con.Constraint)) then -- Undo and clean up must remove the new one
+    undo.ReplaceEntity(con.Constraint, new); cleanup.ReplaceEntity(con.Constraint, new)
+    for idx = 1, 2 do local anc = con["Ent"..idx] -- World slider uses an anchor. Keep it
+      if(LaserLib.IsValid(anc) and anc:GetClass() == "gmod_anchor") then
+        con.Constraint:DontDeleteOnRemove(anc); new:DeleteOnRemove(anc) end end
+  end
+  local own = ent:GetCreator(); if(not LaserLib.IsValid(own)) then own = ply end
+  if(LaserLib.IsValid(own) and own:IsPlayer()) then
+    own:AddCount((new:GetClass() == "keyframe_rope") and "ropeconstraints" or "constraints", new) end
+  return new
+end
+
+--[[
+ * Moves the constraints to the pieces. Every end goes to the piece
+ * which is on the same side of the cut as the attached position
+ * ent  > The entity being cut. It must be still available
+ * shp  > Shape of the entity
+ * pie  > The two pieces
+ * side > Function returning the piece index for a position in entity space
+ * ply  > Player owning the laser
+]]
+function LaserLib.CutLinks(ent, shp, pie, side, ply)
+  local all = constraint.GetTable(ent) or {}
+  for _, con in pairs(all) do local bot = gtLINK[con.Type]
+    if(bot == nil or not duplicator.ConstraintType[con.Type]) then
+      LaserLib.Log("Cutter: Link %s: Not supported", tostring(con.Type))
+    else
+      if(con.deleteonbreak and con.Ent2 == ent and LaserLib.IsValid(con.Ent1)) then
+        ent:DontDeleteOnRemove(con.Ent1) end -- The other entity must stay
+      for num = 1, (bot and 2 or 1) do local new, txt = {}, ""
+        for idx = 1, 4 do if(con["Ent"..idx] == ent) then local cur = num
+          if(not bot) then local pos = GetAttach(ent, shp, con, idx)
+            if(pos) then cur = side(ent:WorldToLocal(pos)) else -- Use the heavier one
+              cur = (pie[1]:GetPhysicsObject():GetMass() < pie[2]:GetPhysicsObject():GetMass()) and 2 or 1 end
+          end; new[idx] = pie[cur]; txt = txt.." "..idx..">"..cur
+        end end
+        local suc, res = pcall(MoveLink, ent, con, new, ply)
+        LaserLib.Log("Cutter: Link %s:%s. %s", con.Type, txt, (suc and (res and "Done" or "Not created") or tostring(res)))
+        if(not suc) then ErrorNoHaltWithStack("LaserLib cutting: ["..con.Type.."] "..tostring(res)) end
+      end
+    end
+  end
+end
+
 --[[
  * Replaces the entity with two pieces. When something
  * is not right the original entity is not changed
@@ -661,6 +762,10 @@ function LaserLib.CutEntity(ent, nor, dis, ply, wid, crv)
   end
   if(own) then undo.Create("Laser cut")
     undo.AddEntity(pie[1]); undo.AddEntity(pie[2]); undo.SetPlayer(ply); undo.Finish() end
+  if(crv) then crv = LaserLib.SetCurve(LaserLib.MoveCurve(crv, 0)) end
+  LaserLib.CutLinks(ent, shp, pie, function(pos)
+    if(crv) then return LaserLib.IsCurveSide(crv, pos) and 1 or 2 end
+    return (nor:Dot(pos) >= dis) and 1 or 2 end, ply)
   ent:SetNotSolid(true); ent:Remove() -- Removed at the end of the tick
   hook.Run("LaserOnCut", pie[1], pie[2], ply); return pie[1], pie[2]
 end
