@@ -19,7 +19,11 @@ local function Hit(oL, oP) local tR = oL:DoBeam():GetTarget(); return tR ~= nil 
 local function Sweep(oL, oM, oP, nA, nB) local nS, bH = (nA < nB) and 0.25 or -0.25, false
   for nR = nA, nB, nS do oM:SetAngles(Angle(0, 135 + nR, 0)); oL:Think(); bH = Hit(oL, oP) or bH end
   if(not bH) then error("The beam does not reach the prop") end end
-local function Scene(tSet) local tS = {Cutting = true}
+local function Mode(bV) GetConVar("laseremitter_cutsmesh"):SetString(bV and "1" or "0") end
+local bMode = GetConVar("laseremitter_cutsmesh"):GetBool()
+local function Speed(nV) GetConVar("laseremitter_cutspeed"):SetString(tostring(nV)) end
+local nSpeed = GetConVar("laseremitter_cutspeed"):GetFloat()
+local function Scene(tSet) Speed(0); Mode(true); local tS = {Cutting = true}
   for k, v in pairs(tSet or {}) do tS[k] = v end
   local oL, oM = S.Laser(Vector(0, 6, 0), Vector(1, 0, 0), tS), S.Prop(S.Mirror, Vector(100, 0, 0))
   return oL, oM, S.Prop(S.Wood, Vector(90, 100, 0)) end
@@ -64,13 +68,15 @@ Test("Planes are stored as text", function()
   expect(#LaserLib.GetPlanes("")).to.equal(0) end)
 Test("Rotating a mirror cuts the prop in two", function()
   for _, tR in ipairs({{-8, 14}, {14, -8}}) do S.Clean()
-    local oL, oM, oP = Scene(); local nM = oP:GetPhysicsObject():GetMass(); Sweep(oL, oM, oP, tR[1], tR[2])
+    local oL, oM, oP = Scene(); local nM = oP:GetPhysicsObject():GetMass()
+    local nA, nB = Range(LaserLib.GetShape(oP), Vector(0, 0, 1)); local nH = nB - nA -- Bounding box is bigger in the game
+    Sweep(oL, oM, oP, tR[1], tR[2])
     local tP = Pieces(); expect(#tP).to.equal(2); local nS, tH = 0, {}
     for iD, oE in ipairs(tP) do local oH = oE:GetPhysicsObject(); expect(IsValid(oH)).to.equal(true)
       nS = nS + oH:GetMass(); local nA, nB = Range(oE.meShape, Vector(0, 0, 1)); tH[iD] = nB - nA
       expect(oE:LocalToWorld(oE:GetShapeCenter() * -1):Distance(oP:GetPos())).to.beLessThan(0.01); expect(oE:GetMaterial()).to.equal(S.Wood) end
     expect(nS).to.aboutEqual(nM, 0.5) -- The beam is horizontal so the pieces are above each other
-    expect(tH[1] + tH[2]).to.aboutEqual(oP:OBBMaxs().z - oP:OBBMins().z - 4, 0.5) -- Beam width is 4
+    expect(tH[1] + tH[2]).to.aboutEqual(nH - 4, 0.1) -- Beam width is 4
     oM:SetAngles(Angle(0, 135, 0)) -- The gap must be wide enough for the beam
     for _, oE in ipairs(tP) do expect(Hit(oL, oE)).to.equal(false) end end end)
 Test("Gap is as wide as the beam", function()
@@ -81,6 +87,99 @@ Test("Gap is as wide as the beam", function()
       tR[iD] = {nZ + nA, nZ + nB} end; table.sort(tR, function(a, b) return a[1] < b[1] end)
     expect(tR[2][1] - tR[1][2]).to.aboutEqual(tW[2], 0.05) end
   local oP = S.Prop(S.Wood, Vector()); expect(IsValid(LaserLib.CutEntity(oP, Vector(0, 0, 1), 0, nil, 500))).to.equal(true) end) -- Wider than the prop
+Test("Cutting takes time", function()
+  local function Pass(oL, oP, nD, nT, nZ, bB) -- Beam along the X axis moving along Y for nT seconds
+    for nI = 0, 40 do local nY = (bB and -1 or 1) * (nI - 20) * 0.65
+      local tS = oL.meCuts and oL.meCuts[oP]; if(tS) then tS.Time = CurTime() - nT / 40 end
+      LaserLib.CutSample(oL, oP, oP:LocalToWorld(Vector(-12, nY, nZ)), Vector(1, 0, 0), nil, 1, nD) end
+    LaserLib.CutUpdate(oL); LaserLib.CutUpdate(oL); return #Pieces() end
+  local oP = S.Prop(S.Wood, Vector()); local vA, vB = oP:OBBMins(), oP:OBBMaxs()
+  local nT, oL = (vB.x - vA.x) * (vB.y - vA.y) / (50 * 10), {}; Speed(50) -- Time needed for damage 10
+  expect(Pass(oL, oP, 10, nT * 0.6, 0)).to.equal(0) -- Too fast
+  expect(Pass(oL, oP, 10, nT * 0.6, 8)).to.equal(0) -- Another place
+  expect(Pass(oL, oP, 10, nT * 0.6, 8, true)).to.equal(2) -- Continues in the opposite direction
+  S.Clean(); oP = S.Prop(S.Wood, Vector()); expect(Pass(oL, oP, 10, nT * 1.1, 0)).to.equal(2)
+  S.Clean(); oP = S.Prop(S.Wood, Vector()); expect(Pass(oL, oP, 20, nT * 0.6, 0)).to.equal(2) -- Bigger damage is faster
+  S.Clean(); oP = S.Prop(S.Wood, Vector()); expect(Pass(oL, oP, 10, nT * 0.6, 0)).to.equal(0)
+  oP.meCutWork.Time = CurTime() - 6; expect(Pass(oL, oP, 10, nT * 0.6, 0)).to.equal(0) end) -- Forgotten
+local function Follow(oP, tP, nW) -- Beam along the X axis following the points {y, z} in entity space
+  if(tP.Mesh ~= false) then Mode(true) end
+  local oL = {}; for iD = 1, #tP - 1 do local vA, vB = tP[iD], tP[iD + 1]
+    for nI = 0, 20 do local nR = nI / 20
+      local vP = Vector(-12, vA[1] + (vB[1] - vA[1]) * nR, vA[2] + (vB[2] - vA[2]) * nR)
+      LaserLib.CutSample(oL, oP, oP:LocalToWorld(vP), oP:LocalToWorld(Vector(1, 0, 0)) - oP:GetPos(), nil, nW or 1, 10) end end
+  LaserLib.CutUpdate(oL); LaserLib.CutUpdate(oL); return Pieces() end
+Test("Prop is cut along the beam path", function() Speed(0)
+  for _, bR in ipairs({false, true}) do S.Clean()
+    local tP = {{-13, 4}, {0, 4}, {0, -4}, {13, -4}}; if(bR) then tP = {tP[4], tP[3], tP[2], tP[1]} end
+    local oP = S.Prop(S.Wood, Vector(5, 6, 7), Angle(10, 20, 30))
+    local _, nH = Range(LaserLib.GetShape(oP), Vector(0, 0, 1)) -- Bounding box is bigger in the game
+    local tE = Follow(oP, tP, 2); expect(#tE).to.equal(2); local tH = {}
+    for _, oE in ipairs(tE) do local vC, vZ, vY = oE:GetShapeCenter(), Vector(0, 0, 1), Vector(0, 1, 0)
+      expect(oE:LocalToWorld(vC * -1):Distance(oP:GetPos())).to.beLessThan(0.05) -- Nothing has moved
+      for iS, nS in ipairs({-1, 1}) do -- Height of the piece on both sides of the step
+        local nA, nB = Range(LaserLib.CutShape(oE.meShape, vY * nS, 3 - vC.y * nS), vZ)
+        table.insert(tH, {iS, nA + vC.z, nB + vC.z}) end end
+    table.sort(tH, function(a, b) if(a[1] ~= b[1]) then return a[1] < b[1] end; return a[2] < b[2] end)
+    for iD, tV in ipairs({{-nH, 3}, {5, nH}, {-nH, -5}, {-3, nH}}) do -- Beam width is 2
+      expect(tH[iD][2]).to.aboutEqual(tV[1], 0.2); expect(tH[iD][3]).to.aboutEqual(tV[2], 0.2) end end end)
+Test("Hot trail shows the finished work", function() Speed(50)
+  local oP, oL = S.Prop(S.Wood, Vector(3, 4, 5), Angle(10, 20, 30)), {}; local vA, vB = Vector(0, 0, 0), Vector(0, 0, 0)
+  for _, sK in ipairs({"x", "y", "z"}) do local vK = Vector(); vK[sK] = 1; vA[sK], vB[sK] = Range(LaserLib.GetShape(oP), vK) end
+  local nA = (vB.x - vA.x) * (vB.y - vA.y); local vD = oP:LocalToWorld(Vector(1, 0, 0)) - oP:GetPos()
+  for nI = 0, 40 do local nY = vA.y + 0.1 + (vB.y - vA.y - 0.2) * nI / 40
+    local tS = oL.meCuts and oL.meCuts[oP]; if(tS) then tS.Time = CurTime() - nA / (50 * 10) / 80 end -- Two times faster
+    LaserLib.CutSample(oL, oP, oP:LocalToWorld(Vector(vA.x, nY, 0)), vD, nil, 2, 10) end
+  local tS = oL.meCuts[oP]; local tM = tS.Mark; expect(#tM).to.beGreaterThan(10)
+  for _, tV in ipairs(tM) do -- Both ends are on the surface and look outside
+    expect(tV[1].x).to.aboutEqual(vA.x, 0.5); expect(tV[2].x).to.aboutEqual(vB.x, 0.5)
+    expect(tV[3].x).to.aboutEqual(-1, 0.01); expect(tV[4].x).to.aboutEqual(1, 0.01) end
+  expect(LaserLib.CutRatio(oP, tS)).to.aboutEqual(0.5, 0.05)
+  LaserLib.CutUpdate(oL); LaserLib.CutUpdate(oL); expect(#Pieces()).to.equal(0); expect(tS.Sent).to.equal(#tM)
+  Speed(0); expect(LaserLib.CutRatio(oP, tS)).to.equal(1) end)
+Test("Prop is cut with a plane when the mesh is disabled", function() Speed(0); Mode(false)
+  local oP = S.Prop(S.Wood, Vector()); local tE = Follow(oP, {{-13, 4}, {0, 4}, {0, -4}, {13, -4}, Mesh = false})
+  expect(#tE).to.equal(2); for _, oE in ipairs(tE) do local tP, tC = LaserLib.GetPlanes(oE:GetCuts())
+    expect(#tP).to.equal(1); expect(#tC).to.equal(0); expect(#oE.meShape).to.equal(1)
+    expect(math.abs(tP[1][1].z)).to.aboutEqual(13 / math.sqrt(13 * 13 + 4 * 4), 0.02) end end) -- From the first to the last beam
+Test("Piece having a curved cut is cut again", function() Speed(0)
+  local oP = S.Prop(S.Wood, Vector()); local vA = Follow(oP, {{-13, 4}, {0, 4}, {0, -4}, {13, -4}})[1]
+  local sC = vA:GetCuts(); expect(#select(2, LaserLib.GetPlanes(sC))).to.equal(1)
+  local vB = LaserLib.CutEntity(vA, Vector(1, 0, 0), 0); expect(IsValid(vB)).to.equal(true)
+  local tP, tC = LaserLib.GetPlanes(vB:GetCuts()); expect(#tP).to.equal(1); expect(#tC).to.equal(1)
+  expect(LaserLib.CanCut(vB)).to.equal(GetConVar("laseremitter_maxpcuts"):GetInt() > 2) end)
+Test("Beam path is made simple", function() Speed(0)
+  local tB = {Box(Vector(-12, -12, -12), Vector(12, 12, 12))}
+  local function Path(tP) local tO = {}; for iD = 1, #tP - 1 do for nI = 0, 20 do local nR = nI / 20
+    table.insert(tO, {Vector(-12, tP[iD][1] + (tP[iD + 1][1] - tP[iD][1]) * nR, tP[iD][2] + (tP[iD + 1][2] - tP[iD][2]) * nR), Vector(1, 0, 0)}) end end
+    return LaserLib.GetCurve(tB, {Path = tO, Step = 1}) end
+  local cC, tP = Path({{-12, 0}, {0, 0.3}, {12, 0}}); expect(cC ~= nil).to.equal(true); expect(#tP).to.equal(2) -- Straight
+  cC, tP = Path({{-12, 4}, {0, 4}, {-6, 4}, {0, 4}, {0, -4}, {12, -4}}); expect(#tP).to.equal(4) -- Moved back
+  cC, tP = Path({{-12, 0}, {5, 0}, {5, 7}, {0, 7}, {0, -7}, {12, -7}}); expect(#tP).to.equal(4) -- Has a loop
+  cC = Path({{-12, 4}, {0, 4}, {0, -4}}); expect(cC).to.beNil() end) -- Stops inside
+Test("Round shape does not get too many points", function() -- The game was frozen by this
+  local tC, tP = {}, {}; for iD = 0, 7 do local nR = iD * math.pi / 4
+    for _, tR in ipairs({{0, 13}, {1, 14.2}, {44, 14.2}, {45, 13}}) do
+      table.insert(tC, Vector(tR[2] * math.cos(nR), tR[2] * math.sin(nR), tR[1])) end end
+  for nI = 0, 120 do local nY = -14.3 + 28.6 * nI / 120 -- Goes up and then down
+    table.insert(tP, {Vector(-20, nY, 14 + 12 * math.exp(-((nY + 4) / 4) ^ 2) + 0.1 * math.sin(nI * 7)), Vector(1, 0, 0)}) end
+  local cC = LaserLib.GetCurve({tC}, {Path = tP, Step = 0.5}); expect(cC ~= nil).to.equal(true)
+  for _, bR in ipairs({false, true}) do
+    local tS = LaserLib.CutCurve({tC}, LaserLib.SetCurve(LaserLib.MoveCurve(cC, 2, bR))); expect(#tS).to.beGreaterThan(0)
+    for _, tV in ipairs(tS) do expect(#tV).to.beLessThan(64) end end end)
+Test("Cutting is stopped when a loop has too many cycles", function()
+  local oP, tC, sE = S.Prop(S.Wood, Vector()), {}, nil; local fE = _G.ErrorNoHaltWithStack
+  for iD = 1, 1000 do tC[iD] = Vector(iD % 10, math.floor(iD / 10) % 10, math.floor(iD / 100) + 1) end
+  local tS, nR = {Nor = Vector(0, 0, 1), Dis = 50, Lim = {{Vector(1, 0, 0), 0}, {Vector(-1, 0, 0), 0}}}, 0
+  _G.ErrorNoHaltWithStack = function(sM) sE = tostring(sM) end -- It is expected so do not show it
+  local bS = LaserLib.CutGuard(oP, "Test", function() while(nR < 100) do nR = nR + 1; LaserLib.CutStrip({tC}, tS) end end)
+  _G.ErrorNoHaltWithStack = fE; expect(bS).to.equal(false); expect(nR).to.beLessThan(100)
+  expect(sE ~= nil and sE:find("Too many cycles", 1, true) ~= nil).to.equal(true)
+  local bV, nA, nB = LaserLib.CutGuard(oP, "Test", function(a, b) return b, a end, 1, 2) -- Works again after that
+  expect(bV).to.equal(true); expect(nA).to.equal(2); expect(nB).to.equal(1) end)
+Test("Long text is stored in several variables", function()
+  local oP = LaserLib.CutEntity(S.Prop(S.Wood, Vector()), Vector(0, 0, 1), 0); local sT = ("0 0 1 -20.123 "):rep(100)
+  oP:SetCuts(sT); expect(oP:GetCuts()).to.equal(sT); expect(#oP:GetPlanes()).to.beLessThan(512) end)
 Test("Prop is not cut when the beam passes trough a part of it", function()
   for _, tR in ipairs({{-8, 0}, {0, 14}, {-1, 1}}) do S.Clean(); local oL, oM, oP = Scene(); Sweep(oL, oM, oP, tR[1], tR[2])
     oL:SetOn(false); oL:Think(); oL:SetOn(true); oM:SetAngles(Angle(0, 135 + 30, 0)); oL:Think(); oL:Think()
@@ -113,4 +212,4 @@ Test("Plane outside of the prop leaves it unchanged", function()
 Test("Laser elements can not be cut", function()
   expect(LaserLib.CanCut(S.Unit("gmod_laser_reflector", Vector()))).to.equal(false) end)
 
-return {groupName = "Laser cutting", cases = tCase, afterEach = S.Clean}
+return {groupName = "Laser cutting", cases = tCase, afterEach = function() S.Clean(); Speed(nSpeed); Mode(bMode) end}

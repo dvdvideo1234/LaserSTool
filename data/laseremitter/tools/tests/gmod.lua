@@ -284,6 +284,7 @@ local function trace(t, h)
   return o
 end
 NULL = {IsValid = function() return false end}
+system = {IsLinux = function() return true end, IsWindows = function() return false end}
 util = {
   TraceLine = function(t) return trace(t, 0) end,
   TraceHull = function(t) return trace(t, t.maxs.x) end,
@@ -301,6 +302,9 @@ util = {
 for _, n in ipairs({"game", "draw", "vgui", "undo", "timer", "render", "surface", "construct", "constraint", "duplicator",
   "hook", "net", "resource", "killicon", "numpad", "cvars", "concommand", "language", "cleanup", "sound", "file"}) do
   _G[n] = setmetatable({}, {__index = function() return none end}) end
+local tFile = {} -- Files are kept in the memory
+file.Append = function(n, s) tFile[n] = (tFile[n] or "")..s end
+file.Read = function(n) return tFile[n] end
 for _, n in ipairs({"include", "AddCSLuaFile", "DamageInfo", "EffectData"}) do _G[n] = none end
 local tList = {}
 list = {Set = function(n, k, v) tList[n] = tList[n] or {}; tList[n][k] = v end,
