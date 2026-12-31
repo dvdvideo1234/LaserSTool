@@ -198,6 +198,18 @@ function ENT:SetBeamDisperse(bool)
 end
 
 --[[
+ * Cutting. Taken from the dominant source
+]]
+function ENT:GetBeamCutting()
+  return self:GetInBeamCutting()
+end
+
+function ENT:SetBeamCutting(bool)
+  self:SetInBeamCutting(tobool(bool))
+  return self
+end
+
+--[[
  * Fresnel. Makes the beam utilize fresnel effect
  * When `true` reflection triggered for every interface
 ]]

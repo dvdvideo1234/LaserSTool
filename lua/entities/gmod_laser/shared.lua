@@ -228,6 +228,29 @@ function ENT:GetBeamFresnel()
 end
 
 --[[
+ * Cutting. The beam cuts props when it passes through them
+]]
+function ENT:SetBeamCutting(bool)
+  local cutt = tobool(bool)
+  self:SetInBeamCutting(cutt)
+  return self
+end
+
+function ENT:GetBeamCutting()
+  if(SERVER) then
+    local cutt = self:WireRead("Cutting", true)
+    if(cutt ~= nil) then cutt = tobool(cutt)
+    else cutt = self:GetInBeamCutting() end
+    self:SetNWBool("GetInBeamCutting", cutt)
+    self:WireWrite("Cutting", (cutt and 1 or 0))
+    return cutt
+  else
+    local cutt = self:GetInBeamCutting()
+    return self:GetNWBool("GetInBeamCutting", cutt)
+  end
+end
+
+--[[
  * Material. The actual material used drawing the beam
  * When `true` is passed will return a material object
 ]]

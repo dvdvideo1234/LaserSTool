@@ -214,6 +214,10 @@ function SWEP:GetBeamDisperse()
   return (cvWDHUECNT:GetInt() > 0)
 end
 
+function SWEP:GetBeamCutting()
+  return false -- Not supported
+end
+
 function SWEP:GetBeamFresnel()
   return (cvMXFRESNE:GetInt() > 0)
 end

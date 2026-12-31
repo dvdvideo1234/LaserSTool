@@ -76,6 +76,7 @@ DATA.ZSPLITER = CreateConVar(DATA.TOOL.."_zspliter"  , 1    , DATA.FGSRVCN, "Con
 DATA.ENSOUNDS = CreateConVar(DATA.TOOL.."_ensounds"  , 1    , DATA.FGSRVCN, "Trigger this to enable or disable redirection sounds")
 DATA.DAMAGEDT = CreateConVar(DATA.TOOL.."_damagedt"  , 0.1  , DATA.FGSRVCN, "The time frame to pass between the beam damage cycles", 0, 10)
 DATA.VESFBEAM = CreateConVar(DATA.TOOL.."_vesfbeam"  , 150  , DATA.FGSRVCN, "Controls the beam safety velocity for player pushed aside", 0, 600)
+DATA.MAXPCUTS = CreateConVar(DATA.TOOL.."_maxpcuts"  , 2    , DATA.FGSRVCN, "Maximum times the same prop can be cut by a laser. Zero disables cutting", 0, 6)
 DATA.IGENTMBM = CreateConVar(DATA.TOOL.."_igentmbm"  , 10   , DATA.FGSRVCN, "Controls the beam fire hazard duration for flaming entities", 0, 60)
 DATA.NRASSIST = CreateConVar(DATA.TOOL.."_nrassist"  , 1000 , DATA.FGSRVCN, "Controls the area that is searched when drawing assist", 0, 10000)
 DATA.TIMEASYN = CreateConVar(DATA.TOOL.."_timeasync" , 0.2  , DATA.FGSRVCN, "Controls the time delta checked for asynchronous events", 0, 5)
@@ -432,6 +433,7 @@ if(CLIENT) then
   killicon.Add(DATA.UNITS[1][1], DATA.KILL, DATA.COLOR["WHITE"])
 else -- Server-side initialization. Put server related code here
   AddCSLuaFile("autorun/laserlib.lua")
+  AddCSLuaFile(DATA.TOOL.."/cutter.lua")
   AddCSLuaFile(DATA.TOOL.."/wrapper/wire.lua")
   AddCSLuaFile(DATA.TOOL.."/wrapper/editable.lua")
   DATA.DMGI = DamageInfo() -- Create a server-side damage information class
@@ -1228,6 +1230,7 @@ function LaserLib.SetPrimary(ent, nov)
     ent:EditableSetBool("InBeamIgnite"  , "Internals")
     ent:EditableSetBool("InBeamFresnel" , "Internals")
     ent:EditableSetBool("InBeamDisperse", "Internals")
+    ent:EditableSetBool("InBeamCutting" , "Internals")
     ent:EditableSetBool("EndingEffect"  , "Visuals")
   end
   ent:EditableSetVectorColor("BeamColor", "Visuals")
@@ -1354,6 +1357,7 @@ function LaserLib.Configure(unit)
         self:SetForceCenter(src:GetForceCenter())
         self:SetBeamFresnel(src:GetBeamFresnel())
         self:SetBeamDisperse(src:GetBeamDisperse())
+        self:SetBeamCutting(src:GetBeamCutting())
         self:SetBeamMaterial(src:GetBeamMaterial())
         self:SetDissolveType(src:GetDissolveType())
         self:SetEndingEffect(src:GetEndingEffect())
@@ -1418,6 +1422,7 @@ function LaserLib.Configure(unit)
     local time = CurTime()
     self.crBeamID, self.crSorsID = 0, 0
     if(SERVER) then -- Damage exists only on the server
+      LaserLib.CutUpdate(self) -- Cut what the beam has left
       self.isDamage = false -- Reset the frame damage
       if(not self.nxDamage or time > self.nxDamage) then
         self.isDamage = true -- Time to deal damage now
@@ -4954,6 +4959,7 @@ if(SERVER) then
     arg.fcenter  = sours:GetForceCenter()
     arg.safety   = sours:GetBeamSafety()
     arg.ignite   = sours:GetBeamIgnite()
+    arg.cutting  = (sours.GetBeamCutting and sours:GetBeamCutting() or false)
     -- Create a reference to what is used locally
     local direct, damage = arg.direct, arg.damage
     local force , origin = arg.force , arg.origin
@@ -4973,6 +4979,9 @@ if(SERVER) then
           self:DoBurn(arg)
         else
           self:DoIgnite(arg)
+          if(arg.cutting) then -- The plane is defined by the beam movement
+            LaserLib.CutSample(laser, target, arg.origin, direct, arg.attacker, self.NvWidth)
+          end
         end
       end -- Target is not unit. Check emiter safety
     end
@@ -5775,6 +5784,8 @@ CheckMaterials(DATA.REFLECT, 7)
 CheckMaterials(DATA.REFRACT, 6)
 
 ConfigureHookRegistry(DATA.BLHOLE, "sp_black_hole")
+
+include(DATA.TOOL.."/cutter.lua") -- Cutting props with the beam
 
 --[[ When every needed function is defined lock the library
  * In this case nobody will be able to add or remove anything

@@ -93,7 +93,7 @@ for k, v in pairs({
   MAT_SNOW = 74, MAT_SLOSH = 83, MAT_GRATE = 71, MAT_CLIP = 73, MAT_METAL = 77, MAT_VENT = 86, MAT_GLASS = 89,
   MAT_WARPSHIELD = 90, MAT_WOOD = 87, FCVAR_ARCHIVE = 128, FCVAR_NOTIFY = 256, FCVAR_PRINTABLEONLY = 1024,
   FCVAR_REPLICATED = 8192, COLLISION_GROUP_NONE = 0, SOLID_VPHYSICS = 6, MOVETYPE_VPHYSICS = 6, DMG_ENERGYBEAM = 1024,
-  DMG_DISSOLVE = 67108864, RENDERGROUP_BOTH = 8, IN_USE = 32, IN_DUCK = 4, IN_SPEED = 131072, TEXT_ALIGN_CENTER = 1,
+  DMG_DISSOLVE = 67108864, RENDERGROUP_OPAQUE = 7, RENDERGROUP_BOTH = 9, IN_USE = 32, IN_DUCK = 4, IN_SPEED = 131072, TEXT_ALIGN_CENTER = 1,
 }) do _G[k] = v end
 
 ---------------- TYPES ----------------
@@ -123,10 +123,10 @@ SysTime = os.clock
 
 ---------------- EXTENSIONS ----------------
 function string.Trim(s) return s:match("^%s*(.-)%s*$") end
-function string.Explode(p, s) local r = {}; for v in (s..p):gmatch("(.-)"..p:gsub("%p", "%%%0")) do r[#r + 1] = v end; return r end
+function string.Explode(p, s) local r = {}; for v in (s..p):gmatch("(.-)"..p:gsub("%p", "%%%0")) do table.insert(r, v) end; return r end
 function table.Empty(t) for k in pairs(t) do t[k] = nil end end
 function table.IsEmpty(t) return next(t) == nil end
-function table.GetKeys(t) local r = {}; for k in pairs(t) do r[#r + 1] = k end; return r end
+function table.GetKeys(t) local r = {}; for k in pairs(t) do table.insert(r, k) end; return r end
 function table.Merge(a, b) for k, v in pairs(b) do
   if(istable(v) and istable(a[k])) then table.Merge(a[k], v) else a[k] = v end end; return a end
 function table.Copy(t) local r = setmetatable({}, getmetatable(t)); for k, v in pairs(t) do
@@ -164,20 +164,47 @@ E.SetModel = function(s, m) s.__model = m end
 E.GetMaterial = function(s) return s.__mat or "" end
 E.SetMaterial = function(s, m) s.__mat = m end
 E.GetMaterials = function(s) return {s.__model} end
-E.OBBMins = function() return Vector(-tSize / 2, -tSize / 2, -tSize / 2) end
-E.OBBMaxs = function() return Vector(tSize / 2, tSize / 2, tSize / 2) end
+E.OBBMins = function(s) return Vector(s.__min or Vector(-tSize / 2, -tSize / 2, -tSize / 2)) end
+E.OBBMaxs = function(s) return Vector(s.__max or Vector(tSize / 2, tSize / 2, tSize / 2)) end
+E.SetCollisionBounds = function(s, a, b) s.__min, s.__max = Vector(a), Vector(b) end
+-- Physics object. Only the shape and the values being copied are present
+local function physics(e, t, m) local o, v = {}, {mass = 10, motion = true, vel = Vector(), ang = Vector()}
+  local mn, mx = Vector(math.huge, math.huge, math.huge), Vector(-math.huge, -math.huge, -math.huge)
+  for _, c in ipairs(t) do for _, p in ipairs(c) do for _, k in ipairs({"x", "y", "z"}) do
+    mn[k], mx[k] = math.min(mn[k], p[k]), math.max(mx[k], p[k]) end end end; local d = mx - mn
+  o.IsValid = function() return e.__phys == o end
+  o.GetVolume = function() return d.x * d.y * d.z end -- Correct only for boxes
+  o.GetMaterial = function() return m or "wood" end
+  o.GetMeshConvexes = function() local r = {}; for i, c in ipairs(t) do r[i] = {}
+    for _, p in ipairs(c) do table.insert(r[i], {pos = Vector(p)}) end end; return r end
+  for k, n in pairs({Mass = "mass", Velocity = "vel"}) do
+    o["Get"..k] = function() return v[n] end; o["Set"..k] = function(_, x) v[n] = x end end
+  o.GetAngleVelocity = function() return v.ang end; o.AddAngleVelocity = function(_, x) v.ang = v.ang + x end
+  o.IsMotionEnabled = function() return v.motion end; o.EnableMotion = function(_, b) v.motion = b end
+  o.Wake, o.ApplyForceCenter, o.ApplyForceOffset = none, none, none
+  return o end
+E.PhysicsInit = function(s) local c, h = {}, tSize / 2
+  for i = 0, 7 do c[i + 1] = Vector(i % 2 < 1 and -h or h, math.floor(i / 2) % 2 < 1 and -h or h, i < 4 and -h or h) end
+  s.__phys = physics(s, {c}) end
+E.PhysicsInitMultiConvex = function(s, t, m) s.__phys = physics(s, t, m); return true end
+E.GetColor = function() return Color(255, 255, 255) end
+E.GetSkin, E.GetRenderMode, E.GetCollisionGroup = function() return 0 end, function() return 0 end, function() return 0 end
+E.NetworkVar = function(s, _, _, k) s["__"..k] = ""
+  s["Get"..k] = function(o) return o["__"..k] end; s["Set"..k] = function(o, v) o["__"..k] = v end end
+E.SetLightingOriginEntity = function() end
 E.OBBCenter = function() return Vector() end
 E.BoundingRadius = function() return tSize * math.sqrt(3) / 2 end
 E.LocalToWorld = function(s, v) local r = Vector(v); r:Rotate(s.__ang); r:Add(s.__pos); return r end
 E.WorldToLocal = function(s, v) local d, f, g, u = v - s.__pos, basis(s.__ang)
   return Vector(d:Dot(f), -d:Dot(g), d:Dot(u)) end
-E.GetCreator, E.GetOwner, E.GetPhysicsObject = none, none, none
+E.GetCreator, E.GetOwner = none, none
+E.GetPhysicsObject = function(s) return s.__phys end
 E.Health, E.TakeDamageInfo, E.IsOnFire = function() return 100 end, none, function() return false end
-E.Spawn = function(s) if(s.Initialize) then s:Initialize() end end
+E.Spawn = function(s) if(s.Initialize) then s:Initialize() else s:PhysicsInit() end end
 E.Remove = function(s) M.Ents[s.__id] = nil end
 for _, n in ipairs({"IsPlayer", "IsNPC", "IsWorld", "IsWeapon", "IsVehicle", "IsWidget", "IsRagdoll", "IsDormant"}) do
   E[n] = function() return false end end
-for _, n in ipairs({"SetSolid", "SetMoveType", "PhysicsInit", "NextThink", "EmitSound", "SetColor", "SetCreator",
+for _, n in ipairs({"SetSolid", "SetMoveType", "EnableCustomCollisions", "SetSkin", "SetRenderMode", "NextThink", "EmitSound", "SetColor", "SetCreator",
   "SetNWVector", "SetNWFloat", "SetNWBool", "SetNWInt", "SetNWEntity", "Activate", "PhysWake", "SetCollisionGroup",
   "SetNotSolid", "CallOnRemove", "DrawModel", "DrawShadow"}) do E[n] = none end
 for _, n in ipairs({"Vector", "Float", "Bool", "Int", "Entity"}) do -- Always return the default
@@ -217,7 +244,9 @@ ents = {
       WireIn = {}, WireOut = {}}
     setmetatable(o, {__index = function(_, k) local v = tC[k]; if(v == nil) then v = E[k] end; return v end})
     M.Ents[nID] = o; if(o.SetupDataTables) then o:SetupDataTables() end; return o end,
-  GetByIndex = function(i) return M.Ents[i] end
+  GetByIndex = function(i) return M.Ents[i] end,
+  FindByClass = function(c) local r = {}
+    for _, e in pairs(M.Ents) do if(e:GetClass() == c) then table.insert(r, e) end end; return r end
 }
 scripted_ents = {GetStored = function(s) return {t = M.Load(s)} end}
 

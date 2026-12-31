@@ -29,7 +29,8 @@ function ENT:Initialize()
     {"Safety"  , "NORMAL", "Updates the beam safety"  },
     {"Ignite"  , "NORMAL", "Updates the beam ignite"  },
     {"Fresnel" , "NORMAL", "Updates the beam fresnel" },
-    {"Disperse", "NORMAL", "Updates the beam disperse"}
+    {"Disperse", "NORMAL", "Updates the beam disperse"},
+    {"Cutting" , "NORMAL", "Updates the beam cutting" }
   ):WireCreateOutputs(
     {"On"      , "NORMAL", "Laser entity status"      },
     {"Hit"     , "NORMAL", "Laser entity hit"         },
@@ -42,6 +43,7 @@ function ENT:Initialize()
     {"Ignite"  , "NORMAL", "Updates the beam ignite"  },
     {"Fresnel" , "NORMAL", "Updates the beam fresnel" },
     {"Disperse", "NORMAL", "Returns the beam disperse"},
+    {"Cutting" , "NORMAL", "Returns the beam cutting" },
     {"Target"  , "ENTITY", "Laser entity target"      },
     {"Entity"  , "ENTITY", "Laser entity itself"      }
   )
