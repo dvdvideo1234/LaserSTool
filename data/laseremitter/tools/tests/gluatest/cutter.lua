@@ -66,13 +66,15 @@ Test("Planes are stored as text", function()
   expect(#LaserLib.GetPlanes("")).to.equal(0) end)
 Test("Rotating a mirror cuts the prop in two", function()
   for _, tR in ipairs({{-8, 14}, {14, -8}}) do S.Clean()
-    local oL, oM, oP = Scene(); local nM = oP:GetPhysicsObject():GetMass(); Sweep(oL, oM, oP, tR[1], tR[2])
+    local oL, oM, oP = Scene(); local nM = oP:GetPhysicsObject():GetMass()
+    local nA, nB = Range(LaserLib.GetShape(oP), Vector(0, 0, 1)); local nH = nB - nA -- Bounding box is bigger in the game
+    Sweep(oL, oM, oP, tR[1], tR[2])
     local tP = Pieces(); expect(#tP).to.equal(2); local nS, tH = 0, {}
     for iD, oE in ipairs(tP) do local oH = oE:GetPhysicsObject(); expect(IsValid(oH)).to.equal(true)
       nS = nS + oH:GetMass(); local nA, nB = Range(oE.meShape, Vector(0, 0, 1)); tH[iD] = nB - nA
       expect(oE:LocalToWorld(oE:GetShapeCenter() * -1):Distance(oP:GetPos())).to.beLessThan(0.01); expect(oE:GetMaterial()).to.equal(S.Wood) end
     expect(nS).to.aboutEqual(nM, 0.5) -- The beam is horizontal so the pieces are above each other
-    expect(tH[1] + tH[2]).to.aboutEqual(oP:OBBMaxs().z - oP:OBBMins().z - 4, 0.5) -- Beam width is 4
+    expect(tH[1] + tH[2]).to.aboutEqual(nH - 4, 0.1) -- Beam width is 4
     oM:SetAngles(Angle(0, 135, 0)) -- The gap must be wide enough for the beam
     for _, oE in ipairs(tP) do expect(Hit(oL, oE)).to.equal(false) end end end)
 Test("Gap is as wide as the beam", function()
@@ -107,7 +109,8 @@ local function Follow(oP, tP, nW) -- Beam along the X axis following the points 
 Test("Prop is cut along the beam path", function() Speed(0)
   for _, bR in ipairs({false, true}) do S.Clean()
     local tP = {{-13, 4}, {0, 4}, {0, -4}, {13, -4}}; if(bR) then tP = {tP[4], tP[3], tP[2], tP[1]} end
-    local oP = S.Prop(S.Wood, Vector(5, 6, 7), Angle(10, 20, 30)); local nH = oP:OBBMaxs().z
+    local oP = S.Prop(S.Wood, Vector(5, 6, 7), Angle(10, 20, 30))
+    local _, nH = Range(LaserLib.GetShape(oP), Vector(0, 0, 1)) -- Bounding box is bigger in the game
     local tE = Follow(oP, tP, 2); expect(#tE).to.equal(2); local tH = {}
     for _, oE in ipairs(tE) do local vC, vZ, vY = oE:GetShapeCenter(), Vector(0, 0, 1), Vector(0, 1, 0)
       expect(oE:LocalToWorld(vC * -1):Distance(oP:GetPos())).to.beLessThan(0.05) -- Nothing has moved
