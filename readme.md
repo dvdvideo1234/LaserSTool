@@ -53,6 +53,29 @@ version anymore. This was the only way I could support the things I needed the m
 19. A bunch of different laser addon dedicated elements you can find [here in the wiki page][ref-wiki-page]
 20. Coding an effective wrapper for [editable entity][ref-ent-edit] manipulation and adjustment
 21. You can combine the refraction with [Shadowscion's primitive][ref-primitive] for using lenses
+22. [Cut props][ref-cutting] along the path of the beam. Every piece has its own physics
+
+### Prop cutting
+The beam can cut a prop into two separate pieces. The cut follows the path of the beam, so it may be
+straight, curved or have corners. Every piece has its own physics and mass, and it can be cut again.
+
+![Prop cutting][ref-cutting-pic]
+
+1. Hold the context menu key, right-click the laser, choose `Edit Properties` and enable `InBeamCutting`.
+You can also use the `Cutting` wire input. The beam damage must be above zero
+2. Move the beam through the whole prop. You can move the laser, the prop, or rotate a mirror
+3. Follow the hot trail. Dark red means that the beam is too fast. Bright yellow means that the prop will be cut
+
+The gap is as wide as the beam. Bigger damage cuts faster. Ropes, welds and the other standard constraints
+are moved to the piece on their side of the cut. The server can change or disable the cutting:
+
+| Variable                | Default | Description                                                    |
+|-------------------------|:-------:|----------------------------------------------------------------|
+| `laseremitter_maxpcuts` | `2`     | How many times the same prop can be cut. Zero disables cutting |
+| `laseremitter_cutspeed` | `50`    | How fast the beam cuts. Zero cuts without waiting              |
+| `laseremitter_cutsmesh` | `1`     | Cuts along the beam path. Zero allows only flat cuts           |
+
+Everything else, including the hooks for other addons, is described in the [wiki][ref-cutting].
 
 ### Workshop
 I see many copies of this tool everywhere, but still, there is none that
@@ -81,7 +104,7 @@ The [GLuaTest][ref-gluatest] files are located in [`data/laseremitter/tools/test
 |----------------|-------------------------------------------------------------------------|
 | `addon.lua`    | The addon, its tool and elements are registered. Real server only       |
 | `beam.lua`     | Beam power, flags and pushing props                                     |
-| `cutter.lua`   | Cutting props with a moving beam                                        |
+| `cutter.lua`   | Cutting props with a moving beam and keeping their constraints          |
 | `material.lua` | Reflection and refraction database and surface materials                |
 | `refract.lua`  | Directions and power of reflected and refracted beams                   |
 | `trace.lua`    | Complete beams traced trough props and laser elements                   |
@@ -114,6 +137,8 @@ I am a fan of this tool, so any help I get will be appreciated.
 [ref-wire]: https://github.com/wiremod/wire
 [ref-wire-wrap]: https://github.com/dvdvideo1234/LaserSTool/blob/main/lua/laseremitter/wire_wrapper.lua
 [ref-wiki-page]: https://github.com/dvdvideo1234/LaserSTool/wiki
+[ref-cutting]: https://github.com/dvdvideo1234/LaserSTool/wiki/Prop-cutting
+[ref-cutting-pic]: https://raw.githubusercontent.com/wiki/dvdvideo1234/LaserSTool/images/prop_cutting.jpg
 [ref-ent-edit]: https://wiki.facepunch.com/gmod/Editable_Entities
 [ref-mat-override]: https://wiki.facepunch.com/gmod/Entity:SetMaterial
 [ref-gmod-link]: https://gmod.facepunch.com/
