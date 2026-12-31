@@ -289,7 +289,8 @@ util = {
   TraceLine = function(t) return trace(t, 0) end,
   TraceHull = function(t) return trace(t, t.maxs.x) end,
   PointContents = function() return CONTENTS_EMPTY end,
-  GetSurfaceData = function() return {name = "wood", material = MAT_WOOD} end,
+  GetSurfaceData = function(i) if(i == 1) then return {name = "flesh", material = MAT_FLESH} end; return {name = "wood", material = MAT_WOOD} end,
+  GetSurfaceIndex = function(n) return (n == "flesh") and 1 or 0 end,
   IntersectRayWithOBB = function(o, r, p, a, mn, mx) local d, l = r:GetNormalized(), r:Length()
     local t0, t1, n = box(o, d, p, a, mn, mx); if(not t0 or t1 < 0 or t0 > l) then return nil end
     return o + d * math.max(t0, 0), n or Vector(), math.max(t0, 0) / l end,
