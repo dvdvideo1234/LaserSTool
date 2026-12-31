@@ -36,6 +36,18 @@ Test("Beam which starts inside a prop passes only when it is transparent", funct
     local oP = S.Prop(tP[1], Vector(1.7 * nS, 0, 0)) -- The beam exit is inside the prop
     local oW = S.Prop(S.Wood, Vector(150, 0, 0)); local oB = S.Run(oL)
     expect(oB:GetTarget().Entity == (tP[2] and oW or oP)).to.equal(true) end end)
+Test("Solid material containing `air` in its name is not air", function()
+  for _, sM in ipairs({"models/alyx/alyx_faceandhair", "models/props_c17/furniturechair001a"}) do S.Clean()
+    local oL, oP = S.Laser(vL, vF), S.Prop(sM, Vector())
+    for _ = 1, 3 do expect(S.Run(oL):GetTarget().Entity == oP).to.equal(true) end end end) -- The result is cached after the first beam
+Test("Character is transparent only when its material is changed", function()
+  local function Hit(oE, bN) local oB = LaserLib.Beam(vL, vF, 100); oB.BmNoover = bN
+    return oB:GetMaterialID({Hit = true, Entity = oE, HitTexture = "**studio**", SurfaceProps = util.GetSurfaceIndex("flesh"), MatType = MAT_FLESH}) end
+  for _, sF in ipairs({"IsRagdoll", "IsNPC", "IsPlayer"}) do local sM = ""
+    local oE = S.Fake("prop_ragdoll", {IsRagdoll = function() return false end, GetMaterials = function() return {"models/dog/eyeglass"} end,
+      GetMaterial = function() return sM end}); expect(Hit(oE, true)).to.equal("models/dog/eyeglass") -- Regular prop
+    oE[sF] = function() return true end; expect(Hit(oE, true)).to.equal("flesh"); expect(Hit(oE, false)).to.equal("flesh")
+    sM = S.Glass; expect(Hit(oE, true)).to.equal(S.Glass); expect(Hit(oE, false)).to.equal(S.Glass) end end) -- Material tool
 Test("Water around a solid prop does not make it transparent", function()
   local oL = S.Laser(Vector(), vF); local nS = oL:OBBMaxs().x
   local oP, fC = S.Prop("", Vector(1.7 * nS, 0, 0)), util.PointContents

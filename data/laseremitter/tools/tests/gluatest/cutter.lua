@@ -177,6 +177,33 @@ Test("Cutting is stopped when a loop has too many cycles", function()
   expect(sE ~= nil and sE:find("Too many cycles", 1, true) ~= nil).to.equal(true)
   local bV, nA, nB = LaserLib.CutGuard(oP, "Test", function(a, b) return b, a end, 1, 2) -- Works again after that
   expect(bV).to.equal(true); expect(nA).to.equal(2); expect(nB).to.equal(1) end)
+local function Links(oE, sT) local t = {} -- Constraints of the given type
+  for _, c in pairs(constraint.GetTable(oE)) do if(c.Type == sT) then table.insert(t, c) end end; return t end
+Test("Constraints are moved to the closest piece", function() Speed(0)
+  local function Same(vA, vB) expect(vA:Distance(vB)).to.beLessThan(0.1) end
+  for _, bC in ipairs({false, true}) do S.Clean(); local oP = S.Prop(S.Wood, Vector(50, 60, 70), Angle(10, 20, 30))
+    local function W(...) return oP:LocalToWorld(Vector(...)) end
+    local oU, oD = S.Prop(S.Wood, W(0, 0, 40) - S.Center(), Angle(10, 20, 30)), S.Prop(S.Wood, W(0, 0, -40) - S.Center(), Angle(10, 20, 30))
+    constraint.Weld(oP, oU, 0, 0, 0, false, false); constraint.Weld(oD, oP, 0, 0, 0, false, false)
+    constraint.Rope(oP, oU, 0, 0, Vector(5, 0, 10), Vector(), 30, 0, 0, 1, "cable/rope", false)
+    constraint.Rope(game.GetWorld(), oP, 0, 0, W(0, 0, -50), Vector(5, 0, -10), 40, 0, 0, 1, "cable/rope", false)
+    constraint.Axis(oP, oD, 0, 0, Vector(0, 0, -10), Vector(0, 0, 9), 0, 0, 0, 0)
+    constraint.NoCollide(oP, oU, 0, 0)
+    local vA, vB; if(bC) then local tE = Follow(oP, {{-13, 2}, {0, 2}, {0, -2}, {13, -2}}); vA, vB = tE[1], tE[2]
+    else vA, vB = LaserLib.CutEntity(oP, Vector(0, 0, 1), 0) end; expect(IsValid(vA) and IsValid(vB)).to.equal(true)
+    if(vA:WorldToLocal(vB:GetPos()).z > 0) then vA, vB = vB, vA end -- First is the upper one
+    expect(#Links(vA, "Weld")).to.equal(1); expect(Links(vA, "Weld")[1].Ent2 == oU).to.equal(true)
+    expect(#Links(vB, "Weld")).to.equal(1); expect(Links(vB, "Weld")[1].Ent1 == oD).to.equal(true)
+    expect(#Links(vA, "Rope")).to.equal(1); expect(#Links(vB, "Rope")).to.equal(1)
+    Same(vA:LocalToWorld(Links(vA, "Rope")[1].LPos1), W(5, 0, 10)); Same(vB:LocalToWorld(Links(vB, "Rope")[1].LPos2), W(5, 0, -10))
+    expect(Links(vB, "Rope")[1].Ent1:IsWorld()).to.equal(true); expect(Links(vB, "Rope")[1].length).to.equal(40)
+    expect(#Links(vA, "Axis")).to.equal(0); local tX = Links(vB, "Axis"); expect(#tX).to.equal(1)
+    Same(vB:LocalToWorld(tX[1].LPos1), W(0, 0, -10)); Same(vB:LocalToWorld(tX[1].LocalAxis), oD:LocalToWorld(Vector(0, 0, 9)))
+    expect(#Links(vA, "NoCollide")).to.equal(1); expect(#Links(vB, "NoCollide")).to.equal(1) end end)
+Test("Rope attached to the same prop connects the pieces", function()
+  local oP = S.Prop(S.Wood, Vector()); constraint.Rope(oP, oP, 0, 0, Vector(12, 0, 8), Vector(12, 0, -8), 16, 0, 0, 1, "cable/rope", false)
+  local vA, vB = LaserLib.CutEntity(oP, Vector(0, 0, 1), 0); local tR = Links(vA, "Rope"); expect(#tR).to.equal(1)
+  expect(tR[1].Ent1 == vA and tR[1].Ent2 == vB).to.equal(true) end)
 Test("Long text is stored in several variables", function()
   local oP = LaserLib.CutEntity(S.Prop(S.Wood, Vector()), Vector(0, 0, 1), 0); local sT = ("0 0 1 -20.123 "):rep(100)
   oP:SetCuts(sT); expect(oP:GetCuts()).to.equal(sT); expect(#oP:GetPlanes()).to.beLessThan(512) end)

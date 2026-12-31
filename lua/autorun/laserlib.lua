@@ -300,17 +300,18 @@ DATA.REFRACT = {
   -- [ID]  : Reverse integer index to search for medium contents sequential order
   -- [Key] : Which hash key material has been found when it is searched in array part
   -- [Con] : What contents does the specified index match when requested position check
+  -- [Exn] : Exact name. The key is not searched as a part of the material name
   [""]                                          = false, -- Disable empty materials
   ["**empty**"]                                 = false, -- Disable empty world materials
   ["**studio**"]                                = false, -- Disable empty prop materials
   ["watermelon"]                                = false, -- Disable solid surface type containing `water`
   ["models/props_junk/watermelon01"]            = false, -- Disable solid material containing `water`
-  ["air"]                                       = {1.000, 1.000, Con = CONTENTS_EMPTY      }, -- Air refraction index
-  ["water"]                                     = {1.333, 0.955, Con = CONTENTS_WATER      }, -- Water refraction index
-  ["slime"]                                     = {1.387, 0.731, Con = CONTENTS_SLIME      }, -- Slime refraction index
-  ["glass"]                                     = {1.521, 0.999, Con = CONTENTS_WINDOW     }, -- Glass refraction index
-  ["transparent"]                               = {1.437, 0.874, Con = CONTENTS_TRANSLUCENT}, -- Transparent stuff
-  ["translucent"]                               = {1.437, 0.455, Con = CONTENTS_TRANSLUCENT}, -- Translucent stuff
+  ["air"]                                       = {1.000, 1.000, Con = CONTENTS_EMPTY , Exn = true }, -- Air refraction index
+  ["water"]                                     = {1.333, 0.955, Con = CONTENTS_WATER , Exn = false}, -- Water refraction index
+  ["slime"]                                     = {1.387, 0.731, Con = CONTENTS_SLIME , Exn = false}, -- Slime refraction index
+  ["glass"]                                     = {1.521, 0.999, Con = CONTENTS_WINDOW, Exn = false}, -- Glass refraction index
+  ["transparent"]                               = {1.437, 0.874, Con = CONTENTS_TRANSLUCENT}, -- Transparent stuff match by name
+  ["translucent"]                               = {1.437, 0.455, Con = CONTENTS_TRANSLUCENT}, -- Translucent stuff match by name
   -- Materials that are overridden and directly hash searched
   ["models/error/new light1"]                   = {1.528, 0.931}, -- Mee's procedural shard
   ["models/spawn_effect"]                       = {1.153, 0.954}, -- Closer to air (pixelated)
@@ -679,12 +680,14 @@ local function GetMaterialEntry(mat, set)
   -- Check for disabled entry (false)
   if(val ~= nil) then return nil end
   -- Check for miss element category (nil)
-  for idx = 1, set.Size do key = set[idx]
-    if(mat:find(key)) then -- Cache the material
-      set[mat] = set[key] -- Cache the material found
-      return set[mat], key -- Compare the entry
+  for idx = 1, set.Size do -- Cache the material
+    local key = set[idx] -- Material search index
+    local row = set[key] -- Material search config
+    -- Many solid ones contain `hair`, `chair` and `stairs`
+    if(row and not row.Exn and mat:find(key, 1, true)) then
+      set[mat] = row; return row, key -- Compare the entry
     end -- Read and compare the next entry
-  end; set[mat] = (val ~= nil) -- Undefined material
+  end; set[mat] = false -- Undefined material
   return nil -- Return nothing when not found
 end
 
@@ -955,6 +958,16 @@ function LaserLib.IsOther(arg)
   if(arg:IsRagdoll()) then return true end
   if(arg:IsDormant()) then return true end
   return false
+end
+
+--[[
+ * Checks whenever an entity is a character ( ragdoll, NPC or player )
+ * Their models have many materials, so the first one does not show what is hit
+]]
+function LaserLib.IsCharacter(arg)
+  if(not LaserLib.IsValid(arg)) then return false end
+  if(arg:IsNPC() or arg:IsPlayer() or arg:IsRagdoll()) then return true end
+  return (arg.IsNextBot ~= nil and arg:IsNextBot())
 end
 
 --[[
@@ -3816,8 +3829,8 @@ function mtBeam:GetMaterialID(trace)
     if(not LaserLib.IsValid(ent)) then return nil end
     local mat = ent:GetMaterial() -- Entity may not have override
     if(not self:IsMaterial(mat)) then -- Empty then use the original material
-      if(self.BmNoover) then mat = ent:GetMaterials()[1]
-      else -- No override is enabled return original surface
+      if(self.BmNoover and not LaserLib.IsCharacter(ent)) then mat = ent:GetMaterials()[1]
+      else -- Option is disabled or a character is hit. Return the original surface
         mat = self:GetMaterialAuto(trace) -- Use surface type
       end -- Physics object has a single surface type related to model
     end; return mat
