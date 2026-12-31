@@ -8,6 +8,15 @@ local gnGAP = 0.5  -- Smallest half of the gap between the pieces
 local gnMIN = 1    -- Convex parts thinner than this are removed
 local gnEPS = 0.01 -- Distance used to compare points and planes
 local gnSEG = 2000 -- Do not fill models having too many faces at the cut
+local gnTOL = 0.75 -- Beam path may be moved this much to make it simple
+local gnPTS = 12   -- Maximum points of the beam path
+local gnFAR = 4096 -- The path is extended this much outside of the object
+local gnTHN = 0.1  -- Same as above but for the parts of a curved cut
+local gnANG = 0.98 -- Beams having smaller cosine are different cuts
+local gnSAM = 4    -- Biggest distance between beams making the same cut
+local gnPTH = 2000 -- Maximum beams remembered while cutting
+local gnTXT = 2000 -- The biggest text which can be stored in the piece
+local gnRES = 5    -- Unfinished cut is forgotten after this many seconds
 local gnOUT = 0.5  -- Forget the beam when it is missing for this long
 
 --[[
@@ -64,14 +73,15 @@ end
 --[[
  * Returns only the part of the shape which is in front of the plane
  * shp > Shape being processed. It is not changed
+ * thn > Remove the parts thinner than this
 ]]
-function LaserLib.CutShape(shp, nor, dis)
+function LaserLib.CutShape(shp, nor, dis, thn)
   local out = {}
   for idx = 1, #shp do local con, new, top = shp[idx], {}, 0
     for cnt = 1, #con do local len = nor:Dot(con[cnt]) - dis
       if(len > gnEPS) then table.insert(new, con[cnt]); top = math.max(top, len) end
     end
-    if(top >= gnMIN) then local sec = GetSection(con, nor, dis)
+    if(top >= (thn or gnMIN)) then local sec = GetSection(con, nor, dis)
       for cnt = 1, #sec do table.insert(new, sec[cnt]) end
       if(#new >= 4) then table.insert(out, new) end
     end
@@ -180,6 +190,7 @@ end
 --[[
  * Planes are stored as text so they can be networked and duplicated
  * The piece is located in front of every plane
+ * Returns the planes and the curved paths. See below
 ]]
 function LaserLib.AddPlane(str, nor, dis)
   local new = ("%.5f %.5f %.5f %.4f"):format(nor.x, nor.y, nor.z, dis)
@@ -187,18 +198,293 @@ function LaserLib.AddPlane(str, nor, dis)
 end
 
 function LaserLib.GetPlanes(str)
-  local out, num = {}, {}
-  for val in tostring(str):gmatch("%S+") do table.insert(num, (tonumber(val) or 0)) end
-  for idx = 1, #num - 3, 4 do local nor = Vector(num[idx], num[idx + 1], num[idx + 2])
-    if(nor:Length() > gnEPS) then nor:Normalize()
-      table.insert(out, {nor, num[idx + 3]}) end
+  local out, crv, num, idx = {}, {}, {}, 1
+  for val in tostring(str):gmatch("%S+") do table.insert(num, tonumber(val) or val) end
+  local function Get(cnt) return tonumber(num[idx + cnt]) or 0 end
+  while(num[idx + 3]) do local cur = (num[idx] == "c"); if(cur) then idx = idx + 1 end
+    local nor, dis = Vector(Get(0), Get(1), Get(2)), Get(3); idx = idx + 4
+    local sta = (nor:Length() > gnEPS); if(sta) then nor:Normalize() end
+    if(cur) then local pts, cnt = {}, Get(0); idx = idx + 1
+      for _ = 1, math.min(cnt, 1000) do table.insert(pts, {Get(0), Get(1), Get(2), Get(3)}); idx = idx + 4 end
+      if(sta and #pts > 2) then table.insert(crv, LaserLib.SetCurve({Dir = nor, Dep = dis, Pts = pts})) end
+    elseif(sta) then table.insert(out, {nor, dis}) end
+  end; return out, crv
+end
+
+--[[
+ * The beam path is stored as a list of beams. All of them are nearly parallel to
+ * one direction, so every beam is a point in the plane perpendicular to it. The
+ * last two values are the point movement for one unit of depth. Structure is:
+ * Dir > The common direction. Dep > Depth where the points are located
+ * Pts > List of points {x, y, dx, dy}. The piece is on the left side of them
+ * The first and the last points are far outside of the object
+]]
+local function GetDist(px, py, a, b) -- Squared distance to segment and position on it
+  local dx, dy = b[1] - a[1], b[2] - a[2]; local len = dx * dx + dy * dy
+  local rat = (len > 0) and math.Clamp(((px - a[1]) * dx + (py - a[2]) * dy) / len, 0, 1) or 0
+  local ex, ey = a[1] + rat * dx - px, a[2] + rat * dy - py; return ex * ex + ey * ey, rat
+end
+
+local function GetMix(a, b, rat)
+  local out = {}; for idx = 1, 4 do out[idx] = a[idx] + (b[idx] - a[idx]) * rat end; return out
+end
+
+--[[
+ * Removes the loops made when the path crosses itself
+]]
+local function ClearLoops(pts)
+  local idx = 1
+  while(idx < #pts - 2) do local a, b, hit = pts[idx], pts[idx + 1], nil
+    for cnt = #pts - 1, idx + 2, -1 do local c, d = pts[cnt], pts[cnt + 1]
+      if(not (idx == 1 and cnt == #pts - 1)) then -- The outer sides are allowed to cross far away
+        local rx, ry, sx, sy = b[1] - a[1], b[2] - a[2], d[1] - c[1], d[2] - c[2]
+        local det = rx * sy - ry * sx
+        if(math.abs(det) > 1e-9) then
+          local t = ((c[1] - a[1]) * sy - (c[2] - a[2]) * sx) / det
+          local u = ((c[1] - a[1]) * ry - (c[2] - a[2]) * rx) / det
+          if(t >= 0 and t <= 1 and u >= 0 and u <= 1) then hit = {cnt, GetMix(a, b, t)}; break end
+        end
+      end
+    end
+    if(hit) then local out = {}
+      for cnt = 1, idx do table.insert(out, pts[cnt]) end; table.insert(out, hit[2])
+      for cnt = hit[1] + 1, #pts do table.insert(out, pts[cnt]) end; pts = out
+    end; idx = idx + 1
+  end; return pts
+end
+
+--[[
+ * Adds a point to the path. When the beam returns to a place where
+ * it has already been, then everything after that place is removed
+]]
+local function AddPath(pts, new)
+  local len = 0
+  for idx = #pts, 1, -1 do local nxt = pts[idx + 1]
+    if(nxt) then
+      if(len > 3 * gnTOL) then local dis, rat = GetDist(new[1], new[2], pts[idx], nxt)
+        if(dis < gnTOL * gnTOL) then local mid = GetMix(pts[idx], nxt, rat)
+          while(#pts > idx) do table.remove(pts) end; table.insert(pts, mid); return end
+      end
+      len = len + math.sqrt((nxt[1] - pts[idx][1]) ^ 2 + (nxt[2] - pts[idx][2]) ^ 2)
+    else len = math.sqrt((new[1] - pts[idx][1]) ^ 2 + (new[2] - pts[idx][2]) ^ 2) end
+  end; table.insert(pts, new)
+end
+
+--[[
+ * Leaves only the points needed to follow the path with the given tolerance
+ * hdp > Half of the object depth. The path must match at both ends
+]]
+local function Simplify(pts, tol, hdp)
+  local use = {[1] = true, [#pts] = true}
+  local function Move(p, d) return {p[1] + d * p[3], p[2] + d * p[4]} end
+  local function Check(sta, fin) local top, pos = tol * tol, nil
+    for _, dep in ipairs({-hdp, hdp}) do local a, b = Move(pts[sta], dep), Move(pts[fin], dep)
+      for idx = sta + 1, fin - 1 do local p = Move(pts[idx], dep)
+        local dis = GetDist(p[1], p[2], a, b); if(dis > top) then top, pos = dis, idx end end
+    end; if(pos) then use[pos] = true; Check(sta, pos); Check(pos, fin) end
+  end; Check(1, #pts); local out = {}
+  for idx = 1, #pts do if(use[idx]) then table.insert(out, pts[idx]) end end; return out
+end
+
+--[[
+ * Finds the shortest way out of the object from the place where the beam is
+ * Returns nothing when the beam is too deep inside, so the path is not complete
+ * wx, wy > Preferred direction
+]]
+local function GetExit(shp, crv, pnt, mar, wx, wy)
+  local vx, vy = LaserLib.GetPlaneAxes(crv.Dir); local hul = {}
+  for idx = 1, #shp do local set = {} -- Look at the object along the beam
+    for cnt = 1, #shp[idx] do local pos = shp[idx][cnt]; local dep = pos:Dot(crv.Dir) - crv.Dep
+      table.insert(set, vx * (pos:Dot(vx) - pnt[1] - dep * pnt[3]) + vy * (pos:Dot(vy) - pnt[2] - dep * pnt[4])) end
+    local pol = GetPolygon(set, crv.Dir); if(#pol > 0) then table.insert(hul, pol) end
+  end
+  local cos, ox, oy
+  for idx = 0, 32 do local ang = math.atan2(wy, wx) + idx * math.pi / 16
+    local dx, dy, far = math.cos(ang), math.sin(ang), 0
+    for cnt = 1, #hul do local pol = hul[cnt]
+      for num = 1, #pol do local a, b = pol[num], pol[num % #pol + 1]
+        local ax, ay, bx, by = a:Dot(vx), a:Dot(vy), b:Dot(vx), b:Dot(vy)
+        local da, db = ay * dx - ax * dy, by * dx - bx * dy
+        if((da >= 0) ~= (db >= 0)) then local rat = da / (da - db)
+          far = math.max(far, (ax + (bx - ax) * rat) * dx + (ay + (by - ay) * rat) * dy) end
+      end
+    end
+    local new = far + (1 - math.cos(idx * math.pi / 16)) / 2 -- Continue forward when possible
+    if(far <= mar and (not cos or new < cos)) then cos, ox, oy = new, dx, dy end
+  end; return ox, oy
+end
+
+--[[
+ * Converts the beam movement to a path. All values are in entity space
+ * Returns the path and the points where the beam was. When it does not pass
+ * the whole object only the points are returned. Straight path has two points
+]]
+function LaserLib.GetCurve(shp, smp)
+  local dir, vmi, vma = Vector(), math.huge, -math.huge
+  for idx = 1, #smp.Path do dir = dir + smp.Path[idx][2] end
+  if(dir:Length() < gnEPS) then return nil, nil end; dir:Normalize()
+  for idx = 1, #shp do for cnt = 1, #shp[idx] do local dep = dir:Dot(shp[idx][cnt])
+    vmi, vma = math.min(vmi, dep), math.max(vma, dep) end end
+  local crv, vx, vy = {Dir = dir, Dep = (vmi + vma) / 2, Pts = {}}, LaserLib.GetPlaneAxes(dir)
+  for idx = 1, #smp.Path do local pos, aim = smp.Path[idx][1], smp.Path[idx][2]
+    local cos = aim:Dot(dir); if(cos < 0.5) then return nil, nil end -- Direction is changed too much
+    aim = aim / cos; pos = pos + aim * (crv.Dep - pos:Dot(dir))
+    AddPath(crv.Pts, {pos:Dot(vx), pos:Dot(vy), aim:Dot(vx), aim:Dot(vy)})
+  end; if(#crv.Pts < 2) then return nil, nil end
+  local tol, pts = gnTOL, crv.Pts
+  repeat crv.Pts = ClearLoops(Simplify(pts, tol, (vma - vmi) / 2)); tol = tol * 1.5
+  until(#crv.Pts <= gnPTS); pts = crv.Pts; if(#pts < 2) then return nil, nil end
+  local out, mar = {}, math.Clamp(2 * smp.Step, 1, 8)
+  for idx = 1, #pts do table.insert(out, vx * pts[idx][1] + vy * pts[idx][2] + dir * crv.Dep) end
+  for _, idx in ipairs({1, #pts}) do local p, q = pts[idx], pts[(idx == 1) and 2 or (#pts - 1)]
+    local dx, dy = GetExit(shp, crv, p, mar, p[1] - q[1], p[2] - q[2])
+    if(not dx) then return nil, out end
+    if(idx == 1) then crv.Sta = {p[1] + dx * gnFAR, p[2] + dy * gnFAR, p[3], p[4]}
+    else crv.Fin = {p[1] + dx * gnFAR, p[2] + dy * gnFAR, p[3], p[4]} end
+  end; table.insert(pts, 1, crv.Sta); table.insert(pts, crv.Fin)
+  crv.Pts, crv.Sta, crv.Fin = ClearLoops(pts), nil, nil; return crv, out
+end
+
+--[[
+ * Moves the path to its left side. This makes the gap between the pieces
+ * rev > Use the other side of the path
+]]
+function LaserLib.MoveCurve(crv, gap, rev)
+  local pts, out = {}, {}
+  for idx = 1, #crv.Pts do table.insert(pts, crv.Pts[rev and (#crv.Pts - idx + 1) or idx]) end
+  local function Left(a, b) local dx, dy = b[1] - a[1], b[2] - a[2]
+    local len = math.sqrt(dx * dx + dy * dy); return -dy / len, dx / len end
+  for idx = 1, #pts do local p, ax, ay, bx, by = pts[idx], nil, nil, nil, nil
+    if(idx > 1) then ax, ay = Left(pts[idx - 1], p) end
+    if(idx < #pts) then bx, by = Left(p, pts[idx + 1]) end
+    ax, ay, bx, by = ax or bx, ay or by, bx or ax, by or ay
+    local div = math.max(1 + ax * bx + ay * by, 0.2) -- Do not make long spikes
+    table.insert(out, {p[1] + gap * (ax + bx) / div, p[2] + gap * (ay + by) / div, p[3], p[4]})
+  end; return {Dir = crv.Dir, Dep = crv.Dep, Pts = ClearLoops(out)}
+end
+
+--[[
+ * Path is stored as text after the planes. Values are relative to
+ * the model, so the vector is the difference from the entity to it
+]]
+function LaserLib.AddCurve(str, crv, cen)
+  local vx, vy = LaserLib.GetPlaneAxes(crv.Dir)
+  local out = {("c %.6f %.6f %.6f %.3f %d"):format(crv.Dir.x, crv.Dir.y, crv.Dir.z, crv.Dep + crv.Dir:Dot(cen), #crv.Pts)}
+  for idx = 1, #crv.Pts do local p = crv.Pts[idx]
+    table.insert(out, ("%.2f %.2f %.4f %.4f"):format(p[1] + vx:Dot(cen), p[2] + vy:Dot(cen), p[3], p[4])) end
+  if(str ~= "") then table.insert(out, 1, str) end; return table.concat(out, " ")
+end
+
+--[[
+ * Prepares the path for cutting. Every two beams next to each other define a
+ * strip. It has a plane with normal to the piece and two sides along the beams
+]]
+function LaserLib.SetCurve(crv)
+  local dir, pts, vx, vy = crv.Dir, crv.Pts, LaserLib.GetPlaneAxes(crv.Dir)
+  crv.Vx, crv.Vy, crv.Set, crv.Arc = vx, vy, {}, {}
+  local function Get(p) return vx * p[1] + vy * p[2] + dir * crv.Dep, dir + vx * p[3] + vy * p[4] end
+  for idx = 1, #pts - 1 do local pa, da = Get(pts[idx]); local pb, db = Get(pts[idx + 1])
+    local nor = (da + db):Cross(pb - pa); nor:Normalize()
+    if(nor:Length() > 0.5) then local ea, eb = da:Cross(nor), nor:Cross(db)
+      ea:Normalize(); eb:Normalize(); if(ea:Dot(pb - pa) < 0) then ea = ea * -1 end
+      if(eb:Dot(pa - pb) < 0) then eb = eb * -1 end
+      table.insert(crv.Set, {Nor = nor, Dis = nor:Dot(pa + pb) / 2, Lim = {{ea, ea:Dot(pa)}, {eb, eb:Dot(pb)}}})
+    end
+  end -- Close the path far away from the object on its left side
+  local a, b, cx, cy = pts[1], pts[#pts], 0, 0
+  for idx = 2, #pts - 1 do cx, cy = cx + pts[idx][1] / (#pts - 2), cy + pts[idx][2] / (#pts - 2) end
+  local sta, fin = math.atan2(b[2] - cy, b[1] - cx), math.atan2(a[2] - cy, a[1] - cx)
+  local all = (fin - sta) % (2 * math.pi); local num = math.ceil(all / 0.4)
+  for idx = 0, num do local ang = sta + all * idx / num
+    table.insert(crv.Arc, {cx + 2 * gnFAR * math.cos(ang), cy + 2 * gnFAR * math.sin(ang)}) end
+  return crv
+end
+
+--[[
+ * Checks whenever the position is on the side of the piece
+]]
+function LaserLib.IsCurveSide(crv, pos)
+  local x, y, dep = pos:Dot(crv.Vx), pos:Dot(crv.Vy), pos:Dot(crv.Dir) - crv.Dep
+  local pts, arc, sta = crv.Pts, crv.Arc, false
+  local px, py = arc[#arc][1], arc[#arc][2]
+  local function Pass(qx, qy)
+    if((py > y) ~= (qy > y) and x < px + (qx - px) * (y - py) / (qy - py)) then sta = not sta end
+    px, py = qx, qy
+  end
+  for idx = 1, #pts do local p = pts[idx]; Pass(p[1] + dep * p[3], p[2] + dep * p[4]) end
+  for idx = 1, #arc do Pass(arc[idx][1], arc[idx][2]) end; return sta
+end
+
+--[[
+ * Returns the polygons where the strip crosses the shape
+]]
+function LaserLib.CutStrip(shp, srp)
+  local out = {}
+  for idx = 1, #shp do local pol = GetSection(shp[idx], srp.Nor, srp.Dis)
+    for cnt = 1, 2 do if(#pol > 0) then pol = LaserLib.CutPolygon(pol, srp.Lim[cnt][1], srp.Lim[cnt][2]) end end
+    if(#pol > 0) then table.insert(out, pol) end
   end; return out
+end
+
+--[[
+ * Returns only the part of the shape which is on the side of the piece. Every convex
+ * is divided by the strips passing trough it until there is nothing left to divide
+]]
+function LaserLib.CutCurve(shp, crv)
+  local out = {}
+  local function Divide(con, idx)
+    while(crv.Set[idx]) do local srp = crv.Set[idx]
+      if(LaserLib.GetPolygonArea(LaserLib.CutStrip({con}, srp)) > gnEPS) then
+        for sgn = 1, -1, -2 do local new = LaserLib.CutShape({con}, srp.Nor * sgn, srp.Dis * sgn, gnTHN)
+          if(new[1]) then Divide(new[1], idx + 1) end end; return
+      end; idx = idx + 1
+    end; local mid = Vector()
+    for cnt = 1, #con do mid = mid + con[cnt] / #con end
+    if(LaserLib.IsCurveSide(crv, mid)) then table.insert(out, con) end
+  end; for idx = 1, #shp do Divide(shp[idx], 1) end; return out
+end
+
+--[[
+ * Same as above but for a flat convex polygon. Returns a list of polygons
+ * pol > List of tables having position. They may also have other data
+ * mix > Function returning a point between two others
+]]
+function LaserLib.CutCurvePolygon(pol, crv, mix)
+  local out = {}
+  local function Divide(pol, idx)
+    while(crv.Set[idx]) do local srp = crv.Set[idx]; local nor, dis, len, pos, neg = srp.Nor, srp.Dis, {}, false, false
+      for cnt = 1, #pol do len[cnt] = nor:Dot(pol[cnt].pos) - dis
+        if(len[cnt] > gnEPS) then pos = true elseif(len[cnt] < -gnEPS) then neg = true end end
+      if(pos and neg) then local fro, bac, cro = {}, {}, {}
+        for cnt = 1, #pol do local nxt = cnt % #pol + 1; local da, db = len[cnt], len[nxt]
+          if(da >= 0) then table.insert(fro, pol[cnt]) else table.insert(bac, pol[cnt]) end
+          if((da >= 0) ~= (db >= 0)) then local new = mix(pol[cnt], pol[nxt], da / (da - db))
+            table.insert(fro, new); table.insert(bac, new); table.insert(cro, new.pos) end
+        end
+        if(cro[2]) then local sta, fin = 0, 1 -- Part of the line which belongs to the strip
+          for cnt = 1, 2 do local lim = srp.Lim[cnt]
+            local da, db = lim[1]:Dot(cro[1]) - lim[2], lim[1]:Dot(cro[2]) - lim[2]
+            if(da < 0 and db < 0) then fin = -1
+            elseif(da < 0) then sta = math.max(sta, da / (da - db))
+            elseif(db < 0) then fin = math.min(fin, da / (da - db)) end
+          end
+          if((fin - sta) * cro[1]:Distance(cro[2]) > gnEPS) then
+            if(#fro > 2) then Divide(fro, idx + 1) end
+            if(#bac > 2) then Divide(bac, idx + 1) end; return
+          end
+        end
+      end; idx = idx + 1
+    end; local mid = Vector()
+    for cnt = 1, #pol do mid = mid + pol[cnt].pos / #pol end
+    if(LaserLib.IsCurveSide(crv, mid)) then table.insert(out, pol) end
+  end; Divide(pol, 1); return out
 end
 
 if(CLIENT) then return end
 
 local gsCLASS  = "gmod_laser_piece"
 local cvMAXCUT = LaserLib.GetData("MAXPCUTS")
+local cvSPEED  = LaserLib.GetData("CUTSPEED")
 
 --[[
  * Checks whenever the entity can be cut by the player
@@ -206,7 +492,7 @@ local cvMAXCUT = LaserLib.GetData("MAXPCUTS")
 function LaserLib.CanCut(ent, ply)
   if(not LaserLib.IsValid(ent)) then return false end
   local cas, cnt = ent:GetClass(), 0
-  if(cas == gsCLASS) then cnt = #LaserLib.GetPlanes(ent:GetPlanes())
+  if(cas == gsCLASS) then local pln, crv = LaserLib.GetPlanes(ent:GetCuts()); cnt = #pln + #crv
   elseif(cas ~= "prop_physics") then return false end
   if(cnt >= cvMAXCUT:GetInt()) then return false end
   if(ent.CPPICanTool) then -- Prop protection is installed
@@ -222,29 +508,36 @@ end
  * dis > Local plane distance from the entity origin
  * ply > Player owning the laser
  * wid > Beam width. The gap between the pieces is the same
+ * crv > Beam path in entity space. When available the plane is not used
  * Returns the two pieces
 ]]
-function LaserLib.CutEntity(ent, nor, dis, ply, wid)
+function LaserLib.CutEntity(ent, nor, dis, ply, wid, crv)
   if(not LaserLib.CanCut(ent, ply)) then return end
   local phy, shp = ent:GetPhysicsObject(), LaserLib.GetShape(ent)
   if(not shp) then return end
   local own = LaserLib.IsValid(ply) and ply:IsPlayer()
   if(own and not ply:CheckLimit("props")) then return end
-  local str = (ent.GetPlanes and ent:GetPlanes() or "")
+  local str = (ent.GetCuts and ent:GetCuts() or "")
+  local cen = (ent.GetShapeCenter and ent:GetShapeCenter() or Vector()) -- Entity to model space
   local gap, set = math.max((wid or 0) / 2, gnGAP), nil
-  while(not set) do set = {{Vector(nor), dis + gap}, {nor * -1, gap - dis}}
-    for idx = 1, 2 do local pln = set[idx] -- Both sides must have something left
-      if(#LaserLib.CutShape(shp, pln[1], pln[2]) == 0) then
-        if(gap <= gnGAP) then return end; set = nil; break end end
+  while(not set) do set = {}
+    for idx = 1, 2 do local new -- Both sides must have something left
+      if(crv) then local cur = LaserLib.SetCurve(LaserLib.MoveCurve(crv, gap, idx == 2))
+        set[idx], new = LaserLib.AddCurve(str, cur, cen), LaserLib.CutCurve(shp, cur)
+      else local sgn = (idx == 1) and 1 or -1; local vec, len = nor * sgn, gap + dis * sgn
+        set[idx], new = LaserLib.AddPlane(str, vec, len + vec:Dot(cen)), LaserLib.CutShape(shp, vec, len)
+      end
+      if(#set[idx] > gnTXT) then return end
+      if(#new == 0) then if(gap <= gnGAP) then return end; set = nil; break end
+    end
     if(not set) then gap = math.max(gap / 2, gnGAP) end -- Beam is too wide for this prop
   end
   local pie, vol, bas = {}, {}, (ent.GetBaseShape and ent:GetBaseShape() or shp)
-  local cen = (ent.GetShapeCenter and ent:GetShapeCenter() or Vector()) -- Entity to model space
-  for idx = 1, 2 do local new, pln = ents.Create(gsCLASS), set[idx]
+  for idx = 1, 2 do local new = ents.Create(gsCLASS)
     local sta = LaserLib.IsValid(new)
     if(sta) then pie[idx] = new
       new:SetModel(ent:GetModel()); new:SetPos(ent:GetPos()); new:SetAngles(ent:GetAngles())
-      new:SetPlanes(LaserLib.AddPlane(str, pln[1], pln[2] + pln[1]:Dot(cen)))
+      new:SetCuts(set[idx])
       new.meBaseShape = bas; new:Spawn()
     end
     if(not (sta and new.meShape)) then -- Creating the physics has failed
@@ -277,18 +570,22 @@ end
  * origin > World position where the beam hits
  * direct > World direction of the last beam segment
  * width  > Beam width where the target is hit
+ * damage > Beam damage. Bigger damage cuts faster
 ]]
-function LaserLib.CutSample(laser, target, origin, direct, ply, width)
+function LaserLib.CutSample(laser, target, origin, direct, ply, width, damage)
   if(not LaserLib.CanCut(target, ply)) then return end
   local set = laser.meCuts or {}; laser.meCuts = set
   local pos = target:WorldToLocal(origin)
   local aim = target:WorldToLocal(origin + direct) - pos; aim:Normalize()
   local smp = set[target]
   if(not smp) then -- Beam enters the target
-    set[target] = {Org = pos, Dir = aim, Pos = pos, Aim = aim, Step = 0, Hit = true, Time = CurTime(), Ply = ply, Wid = width}
+    set[target] = {Org = pos, Dir = aim, Pos = pos, Aim = aim, Step = 0, Hit = true, Time = CurTime(), Ply = ply, Wid = width, Work = 0, Path = {{pos, aim}}}
   else -- Store the biggest beam movement across its direction
     local mov = pos - smp.Pos; mov = mov - aim * mov:Dot(aim)
     smp.Step = math.max(smp.Step, mov:Length())
+    smp.Work = smp.Work + (damage or 0) * math.Clamp(CurTime() - smp.Time, 0, gnOUT)
+    local old = smp.Path[#smp.Path][1] -- Remember only when it is moved
+    if(#smp.Path < gnPTH and (pos - old):Cross(aim):Length() > gnGAP / 2) then table.insert(smp.Path, {pos, aim}) end
     smp.Pos, smp.Aim, smp.Hit, smp.Time, smp.Ply, smp.Wid = pos, aim, true, CurTime(), ply, width
   end
 end
@@ -313,6 +610,30 @@ function LaserLib.CutFind(shp, smp)
 end
 
 --[[
+ * Checks whenever the beam has worked long enough to cut the whole section
+ * When it is moved too fast the cut is not finished. Moving the beam again at
+ * the same place continues it. The bigger the section the more time is needed
+ * pts > List of points where the beam was
+ * are > Area of the section
+]]
+function LaserLib.CutFinish(ent, smp, pts, are)
+  local spd = cvSPEED:GetFloat(); if(spd <= 0) then return true end
+  local old, tim, wrk = ent.meCutWork, CurTime(), smp.Work
+  local function Near(set, com) -- Every point must be close to the other path
+    for idx = 1, #set do local top = math.huge
+      for cnt = 1, #com - 1 do local sta, dir = com[cnt], com[cnt + 1] - com[cnt]
+        local rat = math.Clamp((set[idx] - sta):Dot(dir) / math.max(dir:LengthSqr(), gnEPS), 0, 1)
+        top = math.min(top, (sta + dir * rat):Distance(set[idx]))
+      end; if(top > gnSAM) then return false end
+    end; return true
+  end
+  if(old and (tim - old.Time) < gnRES and math.abs(old.Aim:Dot(smp.Aim)) > gnANG
+    and Near(pts, old.Pts) and Near(old.Pts, pts)) then wrk = wrk + old.Work end
+  if(wrk * spd >= are) then ent.meCutWork = nil; return true end
+  ent.meCutWork = {Pts = pts, Aim = smp.Aim, Work = wrk, Time = tim}; return false
+end
+
+--[[
  * Cuts the targets which the beam has just left
  * laser > Entity which owns the beam
 ]]
@@ -323,8 +644,14 @@ function LaserLib.CutUpdate(laser)
       set[target] = nil
       if(LaserLib.IsValid(target) and (CurTime() - smp.Time) < gnOUT) then
         local shp = LaserLib.GetShape(target)
-        local nor, dis = nil, nil; if(shp) then nor, dis = LaserLib.CutFind(shp, smp) end
-        if(nor) then LaserLib.CutEntity(target, nor, dis, smp.Ply, smp.Wid) end
+        local crv, pts, nor, dis, are
+        if(shp) then table.insert(smp.Path, {smp.Pos, smp.Aim}); crv, pts = LaserLib.GetCurve(shp, smp) end
+        if(pts and #pts == 2) then nor, dis = LaserLib.CutFind(shp, smp) end
+        if(nor) then crv, are = nil, LaserLib.GetPolygonArea(LaserLib.CutSection(shp, nor, dis))
+        elseif(crv) then are = 0; LaserLib.SetCurve(crv)
+          for idx = 1, #crv.Set do are = are + LaserLib.GetPolygonArea(LaserLib.CutStrip(shp, crv.Set[idx])) end end
+        if(are and LaserLib.CutFinish(target, smp, pts, are)) then
+          LaserLib.CutEntity(target, nor, dis, smp.Ply, smp.Wid, crv) end
       end
     end
   end

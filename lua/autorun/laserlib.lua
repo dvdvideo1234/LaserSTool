@@ -76,7 +76,8 @@ DATA.ZSPLITER = CreateConVar(DATA.TOOL.."_zspliter"  , 1    , DATA.FGSRVCN, "Con
 DATA.ENSOUNDS = CreateConVar(DATA.TOOL.."_ensounds"  , 1    , DATA.FGSRVCN, "Trigger this to enable or disable redirection sounds")
 DATA.DAMAGEDT = CreateConVar(DATA.TOOL.."_damagedt"  , 0.1  , DATA.FGSRVCN, "The time frame to pass between the beam damage cycles", 0, 10)
 DATA.VESFBEAM = CreateConVar(DATA.TOOL.."_vesfbeam"  , 150  , DATA.FGSRVCN, "Controls the beam safety velocity for player pushed aside", 0, 600)
-DATA.MAXPCUTS = CreateConVar(DATA.TOOL.."_maxpcuts"  , 2    , DATA.FGSRVCN, "Maximum times the same prop can be cut by a laser. Zero disables cutting", 0, 6)
+DATA.MAXPCUTS = CreateConVar(DATA.TOOL.."_maxpcuts"  , 2    , DATA.FGSRVCN, "Maximum cut counts for a single prop. Zero disables cutting", 0, 12)
+DATA.CUTSPEED = CreateConVar(DATA.TOOL.."_cutspeed"  , 50   , DATA.FGSRVCN, "Cut for one second by one point of damage. Zero cuts without waiting", 0, 10000)
 DATA.IGENTMBM = CreateConVar(DATA.TOOL.."_igentmbm"  , 10   , DATA.FGSRVCN, "Controls the beam fire hazard duration for flaming entities", 0, 60)
 DATA.NRASSIST = CreateConVar(DATA.TOOL.."_nrassist"  , 1000 , DATA.FGSRVCN, "Controls the area that is searched when drawing assist", 0, 10000)
 DATA.TIMEASYN = CreateConVar(DATA.TOOL.."_timeasync" , 0.2  , DATA.FGSRVCN, "Controls the time delta checked for asynchronous events", 0, 5)
@@ -88,6 +89,7 @@ DATA.WDRGBMAR = CreateConVar(DATA.TOOL.."_wdrgbmar"  , 15   , DATA.FGSRVCN, "Hue
 DATA.MAXRAYAS = CreateConVar(DATA.TOOL.."_maxrayast" , 100  , DATA.FGINDCN, "Maximum distance to compare projection to units center", 0, 250)
 DATA.LNDIRACT = CreateConVar(DATA.TOOL.."_lndiract"  , 10   , DATA.FGINDCN, "How long will the direction of output beams be rendered", 0, 50)
 DATA.DRWBMSPD = CreateConVar(DATA.TOOL.."_drwbmspd"  , 8    , DATA.FGINDCN, "The speed used to render the beam in the main routine", 0, 16)
+DATA.CUTSMESH = CreateConVar(DATA.TOOL.."_cutsmesh"  , 1    , DATA.FGINDCN, "Draws with own mesh. Zero hides the model with clip planes", 0, 1)
 DATA.EFFECTDT = CreateConVar(DATA.TOOL.."_effectdt"  , 0.15 , DATA.FGINDCN, "Controls the time between effect drawing", 0, 5)
 
 DATA.TCUST = {
@@ -4980,7 +4982,7 @@ if(SERVER) then
         else
           self:DoIgnite(arg)
           if(arg.cutting) then -- The plane is defined by the beam movement
-            LaserLib.CutSample(laser, target, arg.origin, direct, arg.attacker, self.NvWidth)
+            LaserLib.CutSample(laser, target, arg.origin, direct, arg.attacker, self.NvWidth, damage)
           end
         end
       end -- Target is not unit. Check emiter safety
