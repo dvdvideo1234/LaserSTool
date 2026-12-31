@@ -149,6 +149,26 @@ Test("Beam path is made simple", function() Speed(0)
   cC, tP = Path({{-12, 4}, {0, 4}, {-6, 4}, {0, 4}, {0, -4}, {12, -4}}); expect(#tP).to.equal(4) -- Moved back
   cC, tP = Path({{-12, 0}, {5, 0}, {5, 7}, {0, 7}, {0, -7}, {12, -7}}); expect(#tP).to.equal(4) -- Has a loop
   cC = Path({{-12, 4}, {0, 4}, {0, -4}}); expect(cC).to.beNil() end) -- Stops inside
+Test("Round shape does not get too many points", function() -- The game was frozen by this
+  local tC, tP = {}, {}; for iD = 0, 7 do local nR = iD * math.pi / 4
+    for _, tR in ipairs({{0, 13}, {1, 14.2}, {44, 14.2}, {45, 13}}) do
+      table.insert(tC, Vector(tR[2] * math.cos(nR), tR[2] * math.sin(nR), tR[1])) end end
+  for nI = 0, 120 do local nY = -14.3 + 28.6 * nI / 120 -- Goes up and then down
+    table.insert(tP, {Vector(-20, nY, 14 + 12 * math.exp(-((nY + 4) / 4) ^ 2) + 0.1 * math.sin(nI * 7)), Vector(1, 0, 0)}) end
+  local cC = LaserLib.GetCurve({tC}, {Path = tP, Step = 0.5}); expect(cC ~= nil).to.equal(true)
+  for _, bR in ipairs({false, true}) do
+    local tS = LaserLib.CutCurve({tC}, LaserLib.SetCurve(LaserLib.MoveCurve(cC, 2, bR))); expect(#tS).to.beGreaterThan(0)
+    for _, tV in ipairs(tS) do expect(#tV).to.beLessThan(64) end end end)
+Test("Cutting is stopped when a loop has too many cycles", function()
+  local oP, tC, sE = S.Prop(S.Wood, Vector()), {}, nil; local fE = _G.ErrorNoHaltWithStack
+  for iD = 1, 1000 do tC[iD] = Vector(iD % 10, math.floor(iD / 10) % 10, math.floor(iD / 100) + 1) end
+  local tS, nR = {Nor = Vector(0, 0, 1), Dis = 50, Lim = {{Vector(1, 0, 0), 0}, {Vector(-1, 0, 0), 0}}}, 0
+  _G.ErrorNoHaltWithStack = function(sM) sE = tostring(sM) end -- It is expected so do not show it
+  local bS = LaserLib.CutGuard(oP, "Test", function() while(nR < 100) do nR = nR + 1; LaserLib.CutStrip({tC}, tS) end end)
+  _G.ErrorNoHaltWithStack = fE; expect(bS).to.equal(false); expect(nR).to.beLessThan(100)
+  expect(sE ~= nil and sE:find("Too many cycles", 1, true) ~= nil).to.equal(true)
+  local bV, nA, nB = LaserLib.CutGuard(oP, "Test", function(a, b) return b, a end, 1, 2) -- Works again after that
+  expect(bV).to.equal(true); expect(nA).to.equal(2); expect(nB).to.equal(1) end)
 Test("Long text is stored in several variables", function()
   local oP = LaserLib.CutEntity(S.Prop(S.Wood, Vector()), Vector(0, 0, 1), 0); local sT = ("0 0 1 -20.123 "):rep(100)
   oP:SetCuts(sT); expect(oP:GetCuts()).to.equal(sT); expect(#oP:GetPlanes()).to.beLessThan(512) end)

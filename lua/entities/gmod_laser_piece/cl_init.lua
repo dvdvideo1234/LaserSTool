@@ -224,7 +224,8 @@ end
 function ENT:UpdateCap()
   self:OnRemove(); self.meCap = {}
   local mod = GetModel(self); local sid = mod.Side; self.meSide = sid
-  for _, fac in ipairs(self:GetFaces()) do local nor, tri = fac.Nor * -1, {}
+  for idx, fac in ipairs(self:GetFaces()) do local nor, tri = fac.Nor * -1, {}
+    LaserLib.CutLog("Mesh: Face %d. Model points %d", idx, #mod.Tri)
     local vx, vy = LaserLib.GetPlaneAxes(nor); local xmi, xma, ymi, yma
     local set = self:GetCapPolygons(mod, fac)
     for _, pol in ipairs(set) do for _, pos in ipairs(pol) do local x, y = pos:Dot(vx), pos:Dot(vy)

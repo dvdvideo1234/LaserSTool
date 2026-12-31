@@ -90,7 +90,8 @@ DATA.MAXRAYAS = CreateConVar(DATA.TOOL.."_maxrayast" , 100  , DATA.FGINDCN, "Max
 DATA.LNDIRACT = CreateConVar(DATA.TOOL.."_lndiract"  , 10   , DATA.FGINDCN, "How long will the direction of output beams be rendered", 0, 50)
 DATA.DRWBMSPD = CreateConVar(DATA.TOOL.."_drwbmspd"  , 8    , DATA.FGINDCN, "The speed used to render the beam in the main routine", 0, 16)
 DATA.CUTSMESH = CreateConVar(DATA.TOOL.."_cutsmesh"  , 1    , DATA.FGINDCN, "Draws with own mesh. Zero hides the model with clip planes", 0, 1)
-DATA.CUTSMARK = CreateConVar(DATA.TOOL.."_cutsmark"  , 1    , DATA.FGINDCN, "Draws a hot trail where the beam is cutting. Bright color means the prop will be cut", 0, 1)
+DATA.CUTSMARK = CreateConVar(DATA.TOOL.."_cutsmark"  , 1    , DATA.FGINDCN, "Draws a hot trail when cutting. Bright color means the prop will be cut", 0, 1)
+DATA.CUTSLOGS = CreateConVar(DATA.TOOL.."_cutslogs"  , 0    , DATA.FGINDCN, "Writes every step of the cutting in the data folder. Used for finding problems", 0, 1)
 DATA.EFFECTDT = CreateConVar(DATA.TOOL.."_effectdt"  , 0.15 , DATA.FGINDCN, "Controls the time between effect drawing", 0, 5)
 
 DATA.TCUST = {

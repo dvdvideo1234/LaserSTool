@@ -41,6 +41,16 @@ function ENT:GetShapeCenter()
 end
 
 --[[
+ * Applies all the cuts to the base shape. Returns the shape, planes and paths
+]]
+local function CutBase(shp, str)
+  local pln, crv = LaserLib.GetPlanes(str)
+  for idx = 1, #pln do shp = LaserLib.CutShape(shp, pln[idx][1], pln[idx][2]) end
+  for idx = 1, #crv do shp = LaserLib.CutCurve(shp, crv[idx]) end
+  return {shp, pln, crv}
+end
+
+--[[
  * Creates the physics of the piece. The server and the client use the same
  * planes and model. The beam is traced on both of them so they must match
 ]]
@@ -53,11 +63,10 @@ function ENT:UpdateShape()
   self:PhysicsInit(SOLID_VPHYSICS); pho = self:GetPhysicsObject()
   if(not LaserLib.IsValid(pho)) then return self end
   if(not self.meBaseShape) then self.meBaseShape = LaserLib.GetShape(self) end
-  local shp, pln, crv = self.meBaseShape, LaserLib.GetPlanes(str)
-  if(not shp) then return self end
+  if(not self.meBaseShape) then return self end
+  local suc, res = LaserLib.CutGuard(self, "Shape", CutBase, self.meBaseShape, str)
+  if(not suc) then return self end; local shp, pln, crv = res[1], res[2], res[3]
   local mas, vol, mat = pho:GetMass(), pho:GetVolume(), pho:GetMaterial()
-  for idx = 1, #pln do shp = LaserLib.CutShape(shp, pln[idx][1], pln[idx][2]) end
-  for idx = 1, #crv do shp = LaserLib.CutCurve(shp, crv[idx]) end
   if(#shp == 0) then return self end
   local vmi, vma = Vector(shp[1][1]), Vector(shp[1][1])
   for idx = 1, #shp do for cnt = 1, #shp[idx] do local pos = shp[idx][cnt]
@@ -69,7 +78,9 @@ function ENT:UpdateShape()
     for cnt = 1, #shp[idx] do table.insert(con, shp[idx][cnt] - cen) end end
   for idx = 1, #pln do pln[idx][2] = pln[idx][2] - pln[idx][1]:Dot(cen) end; shp = new
   self:SetSolid(SOLID_VPHYSICS)
+  LaserLib.CutLog("Physics: Start. Convexes %d with up to %d points", LaserLib.GetShapeInfo(shp))
   if(not self:PhysicsInitMultiConvex(shp, mat)) then return self end
+  LaserLib.CutLog("Physics: Done")
   self:SetMoveType(MOVETYPE_VPHYSICS)
   self:EnableCustomCollisions(true) -- Traces must hit the new shape
   self:SetCollisionBounds(vmi - cen, vma - cen)
@@ -78,6 +89,7 @@ function ENT:UpdateShape()
   if(SERVER) then
     if((vol or 0) > 0) then pho:SetMass(math.max(mas * (pho:GetVolume() or vol) / vol, 1)) end
     pho:EnableMotion(mov); pho:Wake()
-  else pho:EnableMotion(false); self:UpdateCap(); self:UpdateRender() end
+  else pho:EnableMotion(false); self:UpdateRender()
+    LaserLib.CutGuard(self, "Mesh", self.UpdateCap, self) end
   return self
 end

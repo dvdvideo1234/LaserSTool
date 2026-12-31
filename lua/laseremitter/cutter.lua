@@ -7,6 +7,7 @@
 local gnGAP = 0.5  -- Smallest half of the gap between the pieces
 local gnMIN = 1    -- Convex parts thinner than this are removed
 local gnEPS = 0.01 -- Distance used to compare points and planes
+local gnCOR = 0.05 -- Corners closer than this to each other or to the line between their neighbors are removed
 local gnSEG = 2000 -- Do not fill models having too many faces at the cut
 local gnTOL = 0.75 -- Beam path may be moved this much to make it simple
 local gnPTS = 12   -- Maximum points of the beam path
@@ -22,6 +23,56 @@ local gnMRK = 1    -- Distance between the points of the hot trail
 local gnSND = 0.1  -- Send the hot trail to the players after this many seconds
 local gsMARK = "laseremitter_cutmark" -- Network message for the hot trail
 local gnOUT = 0.5  -- Forget the beam when it is missing for this long
+
+local gnMAX = 10000000 -- Maximum loop cycles for one cut. Reaching it raises an error
+local gnCNT = nil      -- The remaining loop cycles. They are not counted when missing
+local cvLOGS = LaserLib.GetData("CUTSLOGS")
+
+--[[
+ * Counts the loop cycles and raises an error when there are too many of them
+ * This way a wrong loop stops the current cut and not the whole game
+ * nam > Loop name shown in the error
+ * num > How many cycles are being used
+]]
+local function Count(nam, num)
+  if(not gnCNT) then return end; gnCNT = gnCNT - (num or 1)
+  if(gnCNT < 0) then error("Too many cycles in ["..nam.."]", 2) end
+end
+
+--[[
+ * Runs a function having limited loop cycles. When there is an error it is shown
+ * in the console and the game continues. Returns success and the function results
+ * ent > The entity being cut
+ * nam > Operation name shown in the error
+]]
+function LaserLib.CutGuard(ent, nam, fnc, ...)
+  local old = gnCNT; gnCNT = gnMAX
+  local res = {pcall(fnc, ...)}
+  local use = gnMAX - gnCNT; gnCNT = old
+  LaserLib.CutLog("%s: %s. Used %d cycles", nam, (res[1] and "Done" or "ERROR"), use)
+  if(not res[1]) then
+    LaserLib.CutLog("%s", tostring(res[2]))
+    ErrorNoHaltWithStack(("LaserLib cutting: [%s] [%s] %s"):format(nam, tostring(ent:GetModel()), tostring(res[2])))
+  end; return unpack(res, 1, 3)
+end
+
+--[[
+ * Writes a message in the log. The file is closed after every
+ * message, so the last one is available even when the game hangs
+]]
+function LaserLib.CutLog(fmt, ...)
+  if(not cvLOGS:GetBool()) then return end
+  file.CreateDir("laseremitter")
+  file.Append("laseremitter/cutter_"..(SERVER and "sv" or "cl")..".txt",
+    ("[%.4f] "):format(SysTime())..fmt:format(...).."\n")
+end
+
+--[[
+ * Returns the number of convex parts and the points in the biggest one
+]]
+function LaserLib.GetShapeInfo(shp)
+  local top = 0; for idx = 1, #shp do top = math.max(top, #shp[idx]) end; return #shp, top
+end
 
 --[[
  * Returns the axes of the plane having the given normal vector
@@ -42,19 +93,30 @@ local function GetPolygon(set, nor)
   for idx = 1, #set do local pos = set[idx]
     tab[idx] = {pos:Dot(vx), pos:Dot(vy), pos} end
   table.sort(tab, function(a, b)
-    if(math.abs(a[1] - b[1]) > gnEPS) then return a[1] < b[1] end
+    if(a[1] ~= b[1]) then return a[1] < b[1] end -- Must be exact or the order is wrong
     return a[2] < b[2] end)
   local out = {} -- Monotone chain. First go forward then backwards
   local function Chain(sta, fin, stp) local bot = #out
-    for idx = sta, fin, stp do local new = tab[idx]
+    for idx = sta, fin, stp do local new = tab[idx]; Count("Chain")
       while(#out - bot >= 2) do local a, b = out[#out - 1], out[#out]
         local are = (b[1] - a[1]) * (new[2] - a[2]) - (b[2] - a[2]) * (new[1] - a[1])
-        if(are > gnEPS * gnEPS) then break end; table.remove(out)
+        if(are > 0) then break end; table.remove(out)
       end; table.insert(out, new)
     end; table.remove(out) -- The last point belongs to the other chain
   end; Chain(1, #tab, 1); Chain(#tab, 1, -1)
+  -- Many points are on the same edge and due to rounding they look like corners
+  -- They must be removed, otherwise their number grows many times with every cut
+  local idx, cnt = 1, 0
+  while(#out >= 3 and cnt < #out) do Count("Corners")
+    local a, b, c = out[(idx - 2) % #out + 1], out[idx], out[idx % #out + 1]
+    local dx, dy, ex, ey = c[1] - a[1], c[2] - a[2], b[1] - a[1], b[2] - a[2]
+    local len, are = math.sqrt(dx * dx + dy * dy), math.abs(dx * ey - dy * ex)
+    if(ex * ex + ey * ey < gnCOR * gnCOR or are < gnCOR * len) then
+      table.remove(out, idx); idx, cnt = (idx - 2) % #out + 1, math.max(cnt - 2, 0)
+    else idx, cnt = idx % #out + 1, cnt + 1 end
+  end
   if(#out < 3) then return {} end
-  for idx = 1, #out do out[idx] = out[idx][3] end; return out
+  for num = 1, #out do out[num] = out[num][3] end; return out
 end
 
 --[[
@@ -64,10 +126,11 @@ end
  * dis > Plane distance from the origin
 ]]
 local function GetSection(con, nor, dis)
-  local cro = {} -- Every pair is checked so there is no need of edges
-  for i = 1, #con do local a = con[i]; local da = nor:Dot(a) - dis
+  local cro, len = {}, {} -- Every pair is checked so there is no need of edges
+  Count("Section", #con * #con); for i = 1, #con do len[i] = nor:Dot(con[i]) - dis end
+  for i = 1, #con do local a, da = con[i], len[i]
     if(math.abs(da) <= gnEPS) then table.insert(cro, a) end
-    for j = i + 1, #con do local b = con[j]; local db = nor:Dot(b) - dis
+    for j = i + 1, #con do local b, db = con[j], len[j]
       if((da > gnEPS and db < -gnEPS) or (da < -gnEPS and db > gnEPS)) then
         table.insert(cro, a + (b - a) * (da / (da - db))) end
     end
@@ -115,6 +178,7 @@ function LaserLib.CutMesh(tri, nor, dis)
     if(da < db) then a, b, da, db = b, a, db, da end
     local pos = a + (b - a) * (da / (da - db)); return {pos:Dot(vx), pos:Dot(vy)}
   end
+  Count("Mesh faces", #tri)
   for idx = 1, #tri - 2, 3 do local len, one = {}, nil
     for cnt = 1, 3 do len[cnt] = nor:Dot(tri[idx + cnt - 1]) - dis end
     for cnt = 1, 3 do local nxt, prv = cnt % 3 + 1, (cnt + 1) % 3 + 1 -- Corner alone on its side
@@ -133,7 +197,7 @@ function LaserLib.CutMesh(tri, nor, dis)
   local function Point(x, y) return vx * x + vy * y + nor * dis end
   local bot = lev[1]
   for idx = 2, #lev do local top = lev[idx]
-    if(top - bot > gnEPS) then local mid, row = (bot + top) / 2, {}
+    if(top - bot > gnEPS) then local mid, row = (bot + top) / 2, {}; Count("Mesh rows", #seg)
       for cnt = 1, #seg do local a, b = seg[cnt][1], seg[cnt][2]
         if(a[2] < mid and b[2] > mid) then local rat = (b[1] - a[1]) / (b[2] - a[2])
           local function Side(y) return a[1] + rat * (math.Clamp(y, a[2], b[2]) - a[2]) end
@@ -238,7 +302,7 @@ end
 ]]
 local function ClearLoops(pts)
   local idx = 1
-  while(idx < #pts - 2) do local a, b, hit = pts[idx], pts[idx + 1], nil
+  while(idx < #pts - 2) do local a, b, hit = pts[idx], pts[idx + 1], nil; Count("Path loops", #pts)
     for cnt = #pts - 1, idx + 2, -1 do local c, d = pts[cnt], pts[cnt + 1]
       if(not (idx == 1 and cnt == #pts - 1)) then -- The outer sides are allowed to cross far away
         local rx, ry, sx, sy = b[1] - a[1], b[2] - a[2], d[1] - c[1], d[2] - c[2]
@@ -262,7 +326,7 @@ end
  * it has already been, then everything after that place is removed
 ]]
 local function AddPath(pts, new)
-  local len = 0
+  local len = 0; Count("Path", #pts)
   for idx = #pts, 1, -1 do local nxt = pts[idx + 1]
     if(nxt) then
       if(len > 3 * gnTOL) then local dis, rat = GetDist(new[1], new[2], pts[idx], nxt)
@@ -281,7 +345,7 @@ end
 local function Simplify(pts, tol, hdp)
   local use = {[1] = true, [#pts] = true}
   local function Move(p, d) return {p[1] + d * p[3], p[2] + d * p[4]} end
-  local function Check(sta, fin) local top, pos = tol * tol, nil
+  local function Check(sta, fin) local top, pos = tol * tol, nil; Count("Path simplify", fin - sta)
     for _, dep in ipairs({-hdp, hdp}) do local a, b = Move(pts[sta], dep), Move(pts[fin], dep)
       for idx = sta + 1, fin - 1 do local p = Move(pts[idx], dep)
         local dis = GetDist(p[1], p[2], a, b); if(dis > top) then top, pos = dis, idx end end
@@ -336,7 +400,7 @@ function LaserLib.GetCurve(shp, smp)
     AddPath(crv.Pts, {pos:Dot(vx), pos:Dot(vy), aim:Dot(vx), aim:Dot(vy)})
   end; if(#crv.Pts < 2) then return nil, nil end
   local tol, pts = gnTOL, crv.Pts
-  repeat crv.Pts = ClearLoops(Simplify(pts, tol, (vma - vmi) / 2)); tol = tol * 1.5
+  repeat Count("Path tolerance"); crv.Pts = ClearLoops(Simplify(pts, tol, (vma - vmi) / 2)); tol = tol * 1.5
   until(#crv.Pts <= gnPTS); pts = crv.Pts; if(#pts < 2) then return nil, nil end
   local out, mar = {}, math.Clamp(2 * smp.Step, 1, 8)
   for idx = 1, #pts do table.insert(out, vx * pts[idx][1] + vy * pts[idx][2] + dir * crv.Dep) end
@@ -437,7 +501,7 @@ end
 function LaserLib.CutCurve(shp, crv)
   local out = {}
   local function Divide(con, idx)
-    while(crv.Set[idx]) do local srp = crv.Set[idx]
+    while(crv.Set[idx]) do local srp = crv.Set[idx]; Count("Divide shape")
       if(LaserLib.GetPolygonArea(LaserLib.CutStrip({con}, srp)) > gnEPS) then
         for sgn = 1, -1, -2 do local new = LaserLib.CutShape({con}, srp.Nor * sgn, srp.Dis * sgn, gnTHN)
           if(new[1]) then Divide(new[1], idx + 1) end end; return
@@ -456,7 +520,7 @@ end
 function LaserLib.CutCurvePolygon(pol, crv, mix)
   local out = {}
   local function Divide(pol, idx)
-    while(crv.Set[idx]) do local srp = crv.Set[idx]; local nor, dis, len, pos, neg = srp.Nor, srp.Dis, {}, false, false
+    while(crv.Set[idx]) do local srp = crv.Set[idx]; Count("Divide polygon", #pol); local nor, dis, len, pos, neg = srp.Nor, srp.Dis, {}, false, false
       for cnt = 1, #pol do len[cnt] = nor:Dot(pol[cnt].pos) - dis
         if(len[cnt] > gnEPS) then pos = true elseif(len[cnt] < -gnEPS) then neg = true end end
       if(pos and neg) then local fro, bac, cro = {}, {}, {}
@@ -568,13 +632,14 @@ function LaserLib.CutEntity(ent, nor, dis, ply, wid, crv)
   local str = (ent.GetCuts and ent:GetCuts() or "")
   local cen = (ent.GetShapeCenter and ent:GetShapeCenter() or Vector()) -- Entity to model space
   local gap, set = math.max((wid or 0) / 2, gnGAP), nil
-  while(not set) do set = {}
+  while(not set) do set = {}; Count("Gap")
     for idx = 1, 2 do local new -- Both sides must have something left
       if(crv) then local cur = LaserLib.SetCurve(LaserLib.MoveCurve(crv, gap, idx == 2))
         set[idx], new = LaserLib.AddCurve(str, cur, cen), LaserLib.CutCurve(shp, cur)
       else local sgn = (idx == 1) and 1 or -1; local vec, len = nor * sgn, gap + dis * sgn
         set[idx], new = LaserLib.AddPlane(str, vec, len + vec:Dot(cen)), LaserLib.CutShape(shp, vec, len)
       end
+      LaserLib.CutLog("Side %d: Gap %.2f. Text %d. Convexes %d with up to %d points", idx, gap, #set[idx], LaserLib.GetShapeInfo(new))
       if(#set[idx] > gnTXT) then return end
       if(#new == 0) then if(gap <= gnGAP) then return end; set = nil; break end
     end
@@ -750,6 +815,24 @@ function LaserLib.CutFinish(ent, smp, pts, are)
 end
 
 --[[
+ * Finds what the beam has passed and cuts the target when the work is enough
+]]
+local function CutTarget(target, smp)
+  local shp = LaserLib.GetShape(target); if(not shp) then return end
+  LaserLib.CutLog("Start %s: Beams %d. Convexes %d with up to %d points", target:GetModel(), #smp.Path, LaserLib.GetShapeInfo(shp))
+  local nor, dis, are; table.insert(smp.Path, {smp.Pos, smp.Aim})
+  local crv, pts = LaserLib.GetCurve(shp, smp)
+  LaserLib.CutLog("Path: Points %d. %s", (pts and #pts or 0), (crv and "Passes trough" or "Stops inside"))
+  if(pts and #pts == 2) then nor, dis = LaserLib.CutFind(shp, smp) end
+  if(nor) then crv, are = nil, LaserLib.GetPolygonArea(LaserLib.CutSection(shp, nor, dis))
+  elseif(crv) then are = 0; LaserLib.SetCurve(crv)
+    for idx = 1, #crv.Set do are = are + LaserLib.GetPolygonArea(LaserLib.CutStrip(shp, crv.Set[idx])) end end
+  if(not are) then return end; LaserLib.CutLog("Area %.1f. Work %.1f", are, smp.Work)
+  if(LaserLib.CutFinish(target, smp, pts, are)) then
+    LaserLib.CutEntity(target, nor, dis, smp.Ply, smp.Wid, crv) end
+end
+
+--[[
  * Cuts the targets which the beam has just left
  * laser > Entity which owns the beam
 ]]
@@ -759,15 +842,7 @@ function LaserLib.CutUpdate(laser)
     if(smp.Hit) then smp.Hit = false else -- Not hit in the last tick
       set[target] = nil
       if(LaserLib.IsValid(target) and (CurTime() - smp.Time) < gnOUT) then
-        local shp = LaserLib.GetShape(target)
-        local crv, pts, nor, dis, are
-        if(shp) then table.insert(smp.Path, {smp.Pos, smp.Aim}); crv, pts = LaserLib.GetCurve(shp, smp) end
-        if(pts and #pts == 2) then nor, dis = LaserLib.CutFind(shp, smp) end
-        if(nor) then crv, are = nil, LaserLib.GetPolygonArea(LaserLib.CutSection(shp, nor, dis))
-        elseif(crv) then are = 0; LaserLib.SetCurve(crv)
-          for idx = 1, #crv.Set do are = are + LaserLib.GetPolygonArea(LaserLib.CutStrip(shp, crv.Set[idx])) end end
-        if(are and LaserLib.CutFinish(target, smp, pts, are)) then
-          LaserLib.CutEntity(target, nor, dis, smp.Ply, smp.Wid, crv) end
+        LaserLib.CutGuard(target, "Cut", CutTarget, target, smp)
       end
     end
   end
