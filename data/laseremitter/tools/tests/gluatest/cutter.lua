@@ -120,6 +120,20 @@ Test("Prop is cut along the beam path", function() Speed(0)
     table.sort(tH, function(a, b) if(a[1] ~= b[1]) then return a[1] < b[1] end; return a[2] < b[2] end)
     for iD, tV in ipairs({{-nH, 3}, {5, nH}, {-nH, -5}, {-3, nH}}) do -- Beam width is 2
       expect(tH[iD][2]).to.aboutEqual(tV[1], 0.2); expect(tH[iD][3]).to.aboutEqual(tV[2], 0.2) end end end)
+Test("Hot trail shows the finished work", function() Speed(50)
+  local oP, oL = S.Prop(S.Wood, Vector(3, 4, 5), Angle(10, 20, 30)), {}; local vA, vB = Vector(0, 0, 0), Vector(0, 0, 0)
+  for _, sK in ipairs({"x", "y", "z"}) do local vK = Vector(); vK[sK] = 1; vA[sK], vB[sK] = Range(LaserLib.GetShape(oP), vK) end
+  local nA = (vB.x - vA.x) * (vB.y - vA.y); local vD = oP:LocalToWorld(Vector(1, 0, 0)) - oP:GetPos()
+  for nI = 0, 40 do local nY = vA.y + 0.1 + (vB.y - vA.y - 0.2) * nI / 40
+    local tS = oL.meCuts and oL.meCuts[oP]; if(tS) then tS.Time = CurTime() - nA / (50 * 10) / 80 end -- Two times faster
+    LaserLib.CutSample(oL, oP, oP:LocalToWorld(Vector(vA.x, nY, 0)), vD, nil, 2, 10) end
+  local tS = oL.meCuts[oP]; local tM = tS.Mark; expect(#tM).to.beGreaterThan(10)
+  for _, tV in ipairs(tM) do -- Both ends are on the surface and look outside
+    expect(tV[1].x).to.aboutEqual(vA.x, 0.5); expect(tV[2].x).to.aboutEqual(vB.x, 0.5)
+    expect(tV[3].x).to.aboutEqual(-1, 0.01); expect(tV[4].x).to.aboutEqual(1, 0.01) end
+  expect(LaserLib.CutRatio(oP, tS)).to.aboutEqual(0.5, 0.05)
+  LaserLib.CutUpdate(oL); LaserLib.CutUpdate(oL); expect(#Pieces()).to.equal(0); expect(tS.Sent).to.equal(#tM)
+  Speed(0); expect(LaserLib.CutRatio(oP, tS)).to.equal(1) end)
 Test("Piece having a curved cut is cut again", function() Speed(0)
   local oP = S.Prop(S.Wood, Vector()); local vA = Follow(oP, {{-13, 4}, {0, 4}, {0, -4}, {13, -4}})[1]
   local sC = vA:GetCuts(); expect(#select(2, LaserLib.GetPlanes(sC))).to.equal(1)

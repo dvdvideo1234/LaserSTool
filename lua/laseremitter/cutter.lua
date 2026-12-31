@@ -17,6 +17,10 @@ local gnSAM = 4    -- Biggest distance between beams making the same cut
 local gnPTH = 2000 -- Maximum beams remembered while cutting
 local gnTXT = 2000 -- The biggest text which can be stored in the piece
 local gnRES = 5    -- Unfinished cut is forgotten after this many seconds
+local gnOFF = 0.2  -- Distance to the surface, so the hot trail is not hidden by it
+local gnMRK = 1    -- Distance between the points of the hot trail
+local gnSND = 0.1  -- Send the hot trail to the players after this many seconds
+local gsMARK = "laseremitter_cutmark" -- Network message for the hot trail
 local gnOUT = 0.5  -- Forget the beam when it is missing for this long
 
 --[[
@@ -480,7 +484,51 @@ function LaserLib.CutCurvePolygon(pol, crv, mix)
   end; Divide(pol, 1); return out
 end
 
-if(CLIENT) then return end
+if(CLIENT) then
+  local gtMARK = {} -- The latest trail for every object
+  local cvMARK = LaserLib.GetData("CUTSMARK")
+  local gcBURN, gcHEAT = Color(0, 0, 0, 200), Color(255, 255, 255, 255)
+
+  net.Receive(gsMARK, function()
+    local ent, idx, wid = net.ReadEntity(), net.ReadUInt(12), net.ReadFloat()
+    local rat, num, new = net.ReadUInt(8) / 255, net.ReadUInt(8), {}
+    for cnt = 1, num do new[cnt] = {net.ReadVector(), net.ReadVector(), net.ReadNormal(), net.ReadNormal()} end
+    if(not LaserLib.IsValid(ent)) then return end
+    local mrk = gtMARK[ent]; if(not mrk or idx == 1) then mrk = {Pts = {}}; gtMARK[ent] = mrk end
+    for cnt = 1, num do mrk.Pts[idx + cnt - 1] = new[cnt] end
+    mrk.Wid, mrk.Rat, mrk.Time = wid, rat, CurTime()
+  end)
+
+  -- The trail is a flat strip lying on the surface. It is visible from both sides
+  local function DrawTrail(ent, pts, num, wid, col) local va, vb
+    for idx = 1, #pts do local pos, nor = pts[idx][num], pts[idx][num + 2]
+      local sid = (pts[math.min(idx + 1, #pts)][num] - pts[math.max(idx - 1, 1)][num]):Cross(nor)
+      sid:Normalize(); sid:Mul(wid / 2)
+      local na, nb = ent:LocalToWorld(pos + sid), ent:LocalToWorld(pos - sid)
+      if(va) then render.DrawQuad(va, na, nb, vb, col); render.DrawQuad(vb, nb, na, va, col) end
+      va, vb = na, nb
+    end
+  end
+
+  hook.Add("PostDrawTranslucentRenderables", gsMARK, function(dep, sky)
+    if(dep or sky or not next(gtMARK) or not cvMARK:GetBool()) then return end
+    render.SetColorMaterial()
+    for ent, mrk in pairs(gtMARK) do local tim = CurTime() - mrk.Time
+      if(not LaserLib.IsValid(ent) or tim > gnRES) then gtMARK[ent] = nil
+      elseif(#mrk.Pts > 1 and not ent:IsDormant()) then
+        local fad = math.min(1, 1.2 * (1 - tim / gnRES)) -- Unfinished cut is getting cold
+        gcBURN.a, gcHEAT.a = 200 * fad, 255 * fad -- From dark red to bright yellow
+        gcHEAT.r, gcHEAT.g, gcHEAT.b = 110 + 145 * mrk.Rat, 15 + 205 * mrk.Rat ^ 2, 100 * mrk.Rat ^ 4
+        for num = 1, 2 do -- Both sides of the object
+          DrawTrail(ent, mrk.Pts, num, mrk.Wid, gcBURN)
+          DrawTrail(ent, mrk.Pts, num, mrk.Wid * 0.6, gcHEAT)
+        end
+      end
+    end
+  end); return
+end
+
+util.AddNetworkString(gsMARK)
 
 local gsCLASS  = "gmod_laser_piece"
 local cvMAXCUT = LaserLib.GetData("MAXPCUTS")
@@ -564,6 +612,72 @@ function LaserLib.CutEntity(ent, nor, dis, ply, wid, crv)
 end
 
 --[[
+ * Sends the new part of the hot trail to the players which can see it
+ * rat > How much of the needed work is done from zero to one
+]]
+function LaserLib.CutSend(target, smp, rat)
+  local mrk = smp.Mark; smp.Next = CurTime() + gnSND
+  while(true) do local num = math.min(#mrk - smp.Sent + 1, 200)
+    net.Start(gsMARK)
+      net.WriteEntity(target)
+      net.WriteUInt(smp.Sent, 12)
+      net.WriteFloat(math.max(smp.Wid or 0, 2 * gnGAP))
+      net.WriteUInt(math.floor(255 * math.Clamp(rat, 0, 1)), 8)
+      net.WriteUInt(num, 8)
+      for idx = smp.Sent, smp.Sent + num - 1 do
+        net.WriteVector(mrk[idx][1]); net.WriteVector(mrk[idx][2])
+        net.WriteNormal(mrk[idx][3]); net.WriteNormal(mrk[idx][4]) end
+    net.SendPVS(target:GetPos())
+    smp.Sent = smp.Sent + num - 1; if(smp.Sent >= #mrk) then return end -- The last one may still move
+  end
+end
+
+--[[
+ * Creates the hot trail where the beam enters and leaves the target
+ * The work needed so far is the area which the beam has passed
+]]
+function LaserLib.CutMark(target, smp, origin, direct, normal)
+  local dir = direct:GetNormalized()
+  local len = (target:OBBMaxs() - target:OBBMins()):Length() + 1
+  local tra = util.TraceLine({start = origin + dir * len, endpos = origin, mask = MASK_ALL,
+    ignoreworld = true, filter = function(ent) return (ent == target) end})
+  local out = tra.HitPos -- The beam leaves the target here
+  local mrk = smp.Mark
+  local function Get(pos, nor, alt) -- Position and surface direction in entity space
+    if(not nor or nor:Length() < 0.5) then nor = alt end
+    local org = target:WorldToLocal(pos); local vec = target:WorldToLocal(pos + nor) - org
+    vec:Normalize(); return org + vec * gnOFF, vec
+  end
+  local pa, na = Get(origin, normal, dir * -1); local pb, nb = Get(out, tra.HitNormal, dir)
+  local new = {pa, pb, na, nb, Len = out:Distance(origin), Area = 0}
+  if(not mrk) then smp.Mark, smp.Sent, smp.Need, smp.Next = {new, new}, 1, 0, 0
+  else local num = #mrk; local pre = mrk[num - 1]
+    local mov = (new[1] - pre[1]):Cross(smp.Aim):Length()
+    new.Area = mov * (new.Len + pre.Len) / 2; mrk[num] = new
+    if(mov >= gnMRK and num < gnPTH) then smp.Need = smp.Need + new.Area
+      table.insert(mrk, {pa, pb, na, nb, Len = new.Len, Area = 0}) end
+  end
+  if(CurTime() >= smp.Next) then
+    LaserLib.CutSend(target, smp, LaserLib.CutRatio(target, smp)) end
+end
+
+--[[
+ * Returns how much of the needed work is done. When continuing an unfinished
+ * cut, then the work before is also used while the beam is at the same place
+]]
+function LaserLib.CutRatio(ent, smp)
+  local spd = cvSPEED:GetFloat(); if(spd <= 0) then return 1 end
+  local old, wrk, are = ent.meCutWork, smp.Work, smp.Need + smp.Mark[#smp.Mark].Area
+  if(old and not smp.Away and (CurTime() - old.Time) < gnRES) then local top, aim = math.huge, smp.Aim
+    for idx = 1, #old.Pts - 1 do local sta, dir = old.Pts[idx], old.Pts[idx + 1] - old.Pts[idx]
+      local vec = smp.Pos - sta; vec = vec - aim * vec:Dot(aim); dir = dir - aim * dir:Dot(aim)
+      local rat = math.Clamp(vec:Dot(dir) / math.max(dir:LengthSqr(), gnEPS), 0, 1)
+      top = math.min(top, (vec - dir * rat):Length())
+    end; if(top > gnSAM) then smp.Away = true else wrk, are = wrk + old.Work, math.max(are, old.Area) end
+  end; return math.min(wrk * spd / math.max(are, 1), 1)
+end
+
+--[[
  * Remembers where the beam hits the target. Called on every tick
  * laser  > Entity which owns the beam
  * target > Entity being hit
@@ -571,8 +685,9 @@ end
  * direct > World direction of the last beam segment
  * width  > Beam width where the target is hit
  * damage > Beam damage. Bigger damage cuts faster
+ * normal > Surface normal where the beam hits
 ]]
-function LaserLib.CutSample(laser, target, origin, direct, ply, width, damage)
+function LaserLib.CutSample(laser, target, origin, direct, ply, width, damage, normal)
   if(not LaserLib.CanCut(target, ply)) then return end
   local set = laser.meCuts or {}; laser.meCuts = set
   local pos = target:WorldToLocal(origin)
@@ -587,7 +702,7 @@ function LaserLib.CutSample(laser, target, origin, direct, ply, width, damage)
     local old = smp.Path[#smp.Path][1] -- Remember only when it is moved
     if(#smp.Path < gnPTH and (pos - old):Cross(aim):Length() > gnGAP / 2) then table.insert(smp.Path, {pos, aim}) end
     smp.Pos, smp.Aim, smp.Hit, smp.Time, smp.Ply, smp.Wid = pos, aim, true, CurTime(), ply, width
-  end
+  end; LaserLib.CutMark(target, set[target], origin, direct, normal)
 end
 
 --[[
@@ -630,7 +745,8 @@ function LaserLib.CutFinish(ent, smp, pts, are)
   if(old and (tim - old.Time) < gnRES and math.abs(old.Aim:Dot(smp.Aim)) > gnANG
     and Near(pts, old.Pts) and Near(old.Pts, pts)) then wrk = wrk + old.Work end
   if(wrk * spd >= are) then ent.meCutWork = nil; return true end
-  ent.meCutWork = {Pts = pts, Aim = smp.Aim, Work = wrk, Time = tim}; return false
+  ent.meCutWork = {Pts = pts, Aim = smp.Aim, Work = wrk, Time = tim, Area = are}
+  LaserLib.CutSend(ent, smp, math.min(wrk * spd / are, 0.9)); return false
 end
 
 --[[
