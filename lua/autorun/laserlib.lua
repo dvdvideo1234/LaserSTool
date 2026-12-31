@@ -78,6 +78,7 @@ DATA.DAMAGEDT = CreateConVar(DATA.TOOL.."_damagedt"  , 0.1  , DATA.FGSRVCN, "The
 DATA.VESFBEAM = CreateConVar(DATA.TOOL.."_vesfbeam"  , 150  , DATA.FGSRVCN, "Controls the beam safety velocity for player pushed aside", 0, 600)
 DATA.MAXPCUTS = CreateConVar(DATA.TOOL.."_maxpcuts"  , 2    , DATA.FGSRVCN, "Maximum cut counts for a single prop. Zero disables cutting", 0, 12)
 DATA.CUTSPEED = CreateConVar(DATA.TOOL.."_cutspeed"  , 50   , DATA.FGSRVCN, "Cut for one second by one point of damage. Zero cuts without waiting", 0, 10000)
+DATA.CUTSMESH = CreateConVar(DATA.TOOL.."_cutsmesh"  , 1    , DATA.FGSRVCN, "Cuts produce a mesh. Zero cuts with a plane and draws with clip planes", 0, 1)
 DATA.IGENTMBM = CreateConVar(DATA.TOOL.."_igentmbm"  , 10   , DATA.FGSRVCN, "Controls the beam fire hazard duration for flaming entities", 0, 60)
 DATA.NRASSIST = CreateConVar(DATA.TOOL.."_nrassist"  , 1000 , DATA.FGSRVCN, "Controls the area that is searched when drawing assist", 0, 10000)
 DATA.TIMEASYN = CreateConVar(DATA.TOOL.."_timeasync" , 0.2  , DATA.FGSRVCN, "Controls the time delta checked for asynchronous events", 0, 5)
@@ -89,9 +90,9 @@ DATA.WDRGBMAR = CreateConVar(DATA.TOOL.."_wdrgbmar"  , 15   , DATA.FGSRVCN, "Hue
 DATA.MAXRAYAS = CreateConVar(DATA.TOOL.."_maxrayast" , 100  , DATA.FGINDCN, "Maximum distance to compare projection to units center", 0, 250)
 DATA.LNDIRACT = CreateConVar(DATA.TOOL.."_lndiract"  , 10   , DATA.FGINDCN, "How long will the direction of output beams be rendered", 0, 50)
 DATA.DRWBMSPD = CreateConVar(DATA.TOOL.."_drwbmspd"  , 8    , DATA.FGINDCN, "The speed used to render the beam in the main routine", 0, 16)
-DATA.CUTSMESH = CreateConVar(DATA.TOOL.."_cutsmesh"  , 1    , DATA.FGINDCN, "Draws with own mesh. Zero hides the model with clip planes", 0, 1)
 DATA.CUTSMARK = CreateConVar(DATA.TOOL.."_cutsmark"  , 1    , DATA.FGINDCN, "Draws a hot trail when cutting. Bright color means the prop will be cut", 0, 1)
-DATA.CUTSLOGS = CreateConVar(DATA.TOOL.."_cutslogs"  , 0    , DATA.FGINDCN, "Writes every step of the cutting in the data folder. Used for finding problems", 0, 1)
+DATA.CUTSFILL = CreateConVar(DATA.TOOL.."_cutsfill"  , "phoenix_storms/gear", DATA.FGINDCN, "Material used for the inside of the props being cut")
+DATA.ENSYSLOG = CreateConVar(DATA.TOOL.."_ensyslog"  , 0    , DATA.FGINDCN, "Writes the library log in the data folder. Used for finding problems", 0, 1)
 DATA.EFFECTDT = CreateConVar(DATA.TOOL.."_effectdt"  , 0.15 , DATA.FGINDCN, "Controls the time between effect drawing", 0, 5)
 
 DATA.TCUST = {
@@ -2185,6 +2186,20 @@ end
 function LaserLib.PrintTable(...)
   if(not DATA.PRDY) then return end
   PrintTable(...)
+end
+
+--[[
+ * Writes a message in the library log when it is enabled
+ * The server and the client have separate files. The file is closed after every
+ * message, so the last one is available even when the game hangs
+ * form > Message format the same as in `string.format`
+]]
+function LaserLib.Log(form, ...)
+  if(not DATA.ENSYSLOG:GetBool()) then return end
+  local text = (select("#", ...) > 0) and tostring(form):format(...) or tostring(form)
+  file.CreateDir(DATA.TOOL)
+  file.Append(DATA.TOOL.."/laserlib_"..(SERVER and "sv" or "cl")..".txt",
+    ("[%s][%.4f] %s\n"):format(os.date("%Y-%m-%d %H:%M:%S"), SysTime(), text))
 end
 
 --[[

@@ -122,5 +122,11 @@ Test("Fresnel splits do not add power", function()
   local function Sum(b) local n = b:GetDamage(); for iD = 1, b:GetBranch().Size do n = n + Sum(b:GetBranch(iD)) end; return n end
   expect(oB:GetBranch().Size).to.beGreaterThan(0); expect(oB:GetDamage()).to.beLessThan(10)
   expect(Sum(oB)).to.aboutEqual(10, 0.001) end)
+Test("Log is written only when it is enabled", function()
+  local cV, sF, sK = GetConVar("laseremitter_ensyslog"), "laseremitter/laserlib_sv.txt", "Test "..SysTime(); local sV = cV:GetString()
+  local function Has(sM) return ((file.Read(sF, "DATA") or ""):find(sM, 1, true) ~= nil) end
+  cV:SetString("0"); LaserLib.Log("%s off", sK); expect(Has(sK.." off")).to.equal(false)
+  cV:SetString("1"); LaserLib.Log("%s on %d", sK, 5); LaserLib.Log(sK.." 100%"); cV:SetString(sV)
+  expect(Has(sK.." on 5")).to.equal(true); expect(Has(sK.." 100%")).to.equal(true) end)
 
 return {groupName = "Laser traces", cases = tCase, afterEach = S.Clean}

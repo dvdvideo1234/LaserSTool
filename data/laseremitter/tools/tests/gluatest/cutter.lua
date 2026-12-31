@@ -19,9 +19,11 @@ local function Hit(oL, oP) local tR = oL:DoBeam():GetTarget(); return tR ~= nil 
 local function Sweep(oL, oM, oP, nA, nB) local nS, bH = (nA < nB) and 0.25 or -0.25, false
   for nR = nA, nB, nS do oM:SetAngles(Angle(0, 135 + nR, 0)); oL:Think(); bH = Hit(oL, oP) or bH end
   if(not bH) then error("The beam does not reach the prop") end end
+local function Mode(bV) GetConVar("laseremitter_cutsmesh"):SetString(bV and "1" or "0") end
+local bMode = GetConVar("laseremitter_cutsmesh"):GetBool()
 local function Speed(nV) GetConVar("laseremitter_cutspeed"):SetString(tostring(nV)) end
 local nSpeed = GetConVar("laseremitter_cutspeed"):GetFloat()
-local function Scene(tSet) Speed(0); local tS = {Cutting = true}
+local function Scene(tSet) Speed(0); Mode(true); local tS = {Cutting = true}
   for k, v in pairs(tSet or {}) do tS[k] = v end
   local oL, oM = S.Laser(Vector(0, 6, 0), Vector(1, 0, 0), tS), S.Prop(S.Mirror, Vector(100, 0, 0))
   return oL, oM, S.Prop(S.Wood, Vector(90, 100, 0)) end
@@ -101,6 +103,7 @@ Test("Cutting takes time", function()
   S.Clean(); oP = S.Prop(S.Wood, Vector()); expect(Pass(oL, oP, 10, nT * 0.6, 0)).to.equal(0)
   oP.meCutWork.Time = CurTime() - 6; expect(Pass(oL, oP, 10, nT * 0.6, 0)).to.equal(0) end) -- Forgotten
 local function Follow(oP, tP, nW) -- Beam along the X axis following the points {y, z} in entity space
+  if(tP.Mesh ~= false) then Mode(true) end
   local oL = {}; for iD = 1, #tP - 1 do local vA, vB = tP[iD], tP[iD + 1]
     for nI = 0, 20 do local nR = nI / 20
       local vP = Vector(-12, vA[1] + (vB[1] - vA[1]) * nR, vA[2] + (vB[2] - vA[2]) * nR)
@@ -134,6 +137,11 @@ Test("Hot trail shows the finished work", function() Speed(50)
   expect(LaserLib.CutRatio(oP, tS)).to.aboutEqual(0.5, 0.05)
   LaserLib.CutUpdate(oL); LaserLib.CutUpdate(oL); expect(#Pieces()).to.equal(0); expect(tS.Sent).to.equal(#tM)
   Speed(0); expect(LaserLib.CutRatio(oP, tS)).to.equal(1) end)
+Test("Prop is cut with a plane when the mesh is disabled", function() Speed(0); Mode(false)
+  local oP = S.Prop(S.Wood, Vector()); local tE = Follow(oP, {{-13, 4}, {0, 4}, {0, -4}, {13, -4}, Mesh = false})
+  expect(#tE).to.equal(2); for _, oE in ipairs(tE) do local tP, tC = LaserLib.GetPlanes(oE:GetCuts())
+    expect(#tP).to.equal(1); expect(#tC).to.equal(0); expect(#oE.meShape).to.equal(1)
+    expect(math.abs(tP[1][1].z)).to.aboutEqual(13 / math.sqrt(13 * 13 + 4 * 4), 0.02) end end) -- From the first to the last beam
 Test("Piece having a curved cut is cut again", function() Speed(0)
   local oP = S.Prop(S.Wood, Vector()); local vA = Follow(oP, {{-13, 4}, {0, 4}, {0, -4}, {13, -4}})[1]
   local sC = vA:GetCuts(); expect(#select(2, LaserLib.GetPlanes(sC))).to.equal(1)
@@ -204,4 +212,4 @@ Test("Plane outside of the prop leaves it unchanged", function()
 Test("Laser elements can not be cut", function()
   expect(LaserLib.CanCut(S.Unit("gmod_laser_reflector", Vector()))).to.equal(false) end)
 
-return {groupName = "Laser cutting", cases = tCase, afterEach = function() S.Clean(); Speed(nSpeed) end}
+return {groupName = "Laser cutting", cases = tCase, afterEach = function() S.Clean(); Speed(nSpeed); Mode(bMode) end}

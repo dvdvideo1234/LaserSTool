@@ -2,63 +2,33 @@ include("shared.lua")
 
 local gtMODEL = {} -- Visual mesh of every model being cut
 local gtFILL  = {} -- Materials used to fill the cut
-local gnDENS  = 1 / 64 -- Texture change for one unit when the model does not provide it
+local gnDENS  = 1 / 64 -- Texture change for one unit of the filled place
 local gnVERT  = 65535  -- The biggest number of points in a mesh. Contains only whole triangles
 local cvMESH  = LaserLib.GetData("CUTSMESH")
+local cvFILL  = LaserLib.GetData("CUTSFILL")
+local gnPLAN  = (system.IsLinux() and 2 or 6) -- Maximum clip planes supported by the game
 
 --[[
- * Returns a material having the same texture which is not translucent and
- * hides what is behind it. The light is applied before drawing via its color
+ * Returns the material for the inside of the props. It has the same texture as the
+ * one selected by the player but it is not translucent and hides what is behind it
+ * The light is applied before drawing via its color. When the material is missing uses white
 ]]
-local function GetFill(nam)
-  if(gtFILL[nam]) then return gtFILL[nam] end
+local function GetFill()
+  local nam = cvFILL:GetString(); if(gtFILL[nam]) then return gtFILL[nam] end
   local mat = Material(nam); local tex = (not mat:IsError()) and mat:GetTexture("$basetexture")
-  local bas = tex and tex:GetName() or "color/white"
+  local bas = (tex and not tex:IsError()) and tex:GetName() or "color/white"
   gtFILL[nam] = CreateMaterial("laseremitter_fill_"..util.CRC(nam), "UnlitGeneric", {
     ["$basetexture"] = bas, ["$color"] = "[1 1 1]", ["$model"] = 1, ["$nocull"] = 1})
   return gtFILL[nam]
 end
 
---[[
- * Finds the texture area used by the biggest flat side of the model
- * The cut is filled with it, because there is nothing drawn for the inside
- * Returns the material, the middle, the size and the density of the area
-]]
-local function GetSide(msh)
-  local set, top = {}, nil
-  for idx = 1, #msh do local tri = msh[idx].triangles
-    for cnt = 1, #tri - 2, 3 do local a, b, c = tri[cnt], tri[cnt + 1], tri[cnt + 2]
-      local nor = (b.pos - a.pos):Cross(c.pos - a.pos); local are = nor:Length(); nor:Normalize()
-      if(are > 0 and a.u and b.u and c.u) then
-        local key = ("%d %.1f %.1f %.1f %.0f"):format(idx, nor.x, nor.y, nor.z, nor:Dot(a.pos))
-        local dat = set[key]; if(not dat) then
-          dat = {Are = 0, Max = 0, Mat = msh[idx].material, U = {a.u, a.u}, V = {a.v, a.v}}; set[key] = dat end
-        for _, ver in ipairs({a, b, c}) do
-          dat.U[1], dat.U[2] = math.min(dat.U[1], ver.u), math.max(dat.U[2], ver.u)
-          dat.V[1], dat.V[2] = math.min(dat.V[1], ver.v), math.max(dat.V[2], ver.v) end
-        if(are > dat.Max) then dat.Max, dat.Tri = are, {a, b, c} end
-        dat.Are = dat.Are + are; if(not top or dat.Are > top.Are) then top = dat end
-      end
-    end
-  end; if(not top) then return nil end
-  local a, b, c = top.Tri[1], top.Tri[2], top.Tri[3]
-  local e1, e2, u1, v1, u2, v2 = b.pos - a.pos, c.pos - a.pos, b.u - a.u, b.v - a.v, c.u - a.u, c.v - a.v
-  local det = u1 * v2 - u2 * v1; if(math.abs(det) < 1e-9) then return nil end
-  return {Mat = top.Mat, -- Texture change for one unit
-    U = (top.U[1] + top.U[2]) / 2, SU = top.U[2] - top.U[1], DU = math.abs(det) / (e1 * v2 - e2 * v1):Length(),
-    V = (top.V[1] + top.V[2]) / 2, SV = top.V[2] - top.V[1], DV = math.abs(det) / (e2 * u1 - e1 * u2):Length()}
-end
-
 local function GetModel(ent)
   local mod, ski = ent:GetModel(), (ent:GetSkin() or 0)
   local key = mod.."|"..ski; if(gtMODEL[key]) then return gtMODEL[key] end
-  local msh, dat = (util.GetModelMeshes(mod, 0, 0, ski) or {}), {Tri = {}, Side = nil, Turn = 0}
+  local msh, dat = (util.GetModelMeshes(mod, 0, 0, ski) or {}), {Tri = {}}
   for idx = 1, #msh do local tri = msh[idx].triangles
     for cnt = 1, #tri do table.insert(dat.Tri, tri[cnt].pos) end
-    for cnt = 1, #tri - 2, 3 do local a, b, c = tri[cnt], tri[cnt + 1], tri[cnt + 2]
-      if(a.normal) then dat.Turn = dat.Turn + (b.pos - a.pos):Cross(c.pos - a.pos):Dot(a.normal) end end
-  end; dat.Msh = msh -- The points order defines which side of the triangle is visible
-  dat.Side = GetSide(msh); gtMODEL[key] = dat; return dat
+  end; dat.Msh = msh; gtMODEL[key] = dat; return dat
 end
 
 function ENT:Initialize()
@@ -112,7 +82,7 @@ end
 
 --[[
  * Creates the mesh of the piece by cutting the model. It is located in model space
- * The caps are added to the part using the same material, so the light is the same
+ * The holes are closed by the caps, which are drawn separately
 ]]
 function ENT:UpdateBody(mod)
   local set, cen = {}, self:GetShapeCenter(); self.meBody = {}
@@ -132,15 +102,6 @@ function ENT:UpdateBody(mod)
     end
     if(#tri > 0) then local all = Get(mod.Msh[idx].material); for cnt = 1, #tri do table.insert(all, tri[cnt]) end end
   end; if(#set == 0) then return self end
-  local all = Get(mod.Side and mod.Side.Mat or set[1].Name)
-  for _, cap in ipairs(self.meCap) do local tan = LaserLib.GetPlaneAxes(cap.Nor)
-    for idx = 1, #cap.Tri - 2, 3 do local a, b, c = cap.Tri[idx], cap.Tri[idx + 1], cap.Tri[idx + 2]
-      local dir = (b.pos - a.pos):Cross(c.pos - a.pos):Dot(cap.Nor)
-      if((dir < 0) ~= (mod.Turn < 0)) then b, c = c, b end
-      for _, ver in ipairs({a, b, c}) do table.insert(all, {pos = ver.pos + cen, normal = ver.normal,
-        u = ver.u, v = ver.v, tangent = tan, userdata = {tan.x, tan.y, tan.z, 1}}) end
-    end
-  end
   for _, dat in ipairs(set) do
     for idx = 1, #dat.Tri, gnVERT do local tri = {}
       for cnt = idx, math.min(idx + gnVERT - 1, #dat.Tri) do table.insert(tri, dat.Tri[cnt]) end
@@ -154,7 +115,9 @@ end
  * Checks whenever the piece has to be drawn with its own mesh
 ]]
 function ENT:IsBody()
-  local use = (cvMESH:GetBool() or (self.meCurves ~= nil and #self.meCurves > 0)) -- Clip planes are only straight
+  local use = cvMESH:GetBool() -- The piece may be made before the option is changed
+  if(self.meCurves and #self.meCurves > 0) then use = true end -- Clip planes are only straight
+  if(self.mePlanes and #self.mePlanes > gnPLAN) then use = true end
   return (use and self.meBody ~= nil and self.meBody[1] ~= nil)
 end
 
@@ -219,53 +182,38 @@ function ENT:GetCapPolygons(mod, fac)
 end
 
 --[[
- * Closes the holes left by the cuts and applies the texture of the model
+ * Closes the holes left by the cuts. The texture is always the same size
 ]]
 function ENT:UpdateCap()
   self:OnRemove(); self.meCap = {}
-  local mod = GetModel(self); local sid = mod.Side; self.meSide = sid
+  local mod = GetModel(self)
   for idx, fac in ipairs(self:GetFaces()) do local nor, tri = fac.Nor * -1, {}
-    LaserLib.CutLog("Mesh: Face %d. Model points %d", idx, #mod.Tri)
+    LaserLib.Log("Cutter: Mesh: Face %d. Model points %d", idx, #mod.Tri)
     local vx, vy = LaserLib.GetPlaneAxes(nor); local xmi, xma, ymi, yma
     local set = self:GetCapPolygons(mod, fac)
     for _, pol in ipairs(set) do for _, pos in ipairs(pol) do local x, y = pos:Dot(vx), pos:Dot(vy)
       xmi, xma = math.min(xmi or x, x), math.max(xma or x, x)
       ymi, yma = math.min(ymi or y, y), math.max(yma or y, y) end end
-    if(xmi) then local ku, kv, xmd, ymd = gnDENS, gnDENS, (xmi + xma) / 2, (ymi + yma) / 2
-      if(sid) then -- Keep the density of the model unless the texture area is too small
-        local rat = math.min(1, sid.SU / (sid.DU * (xma - xmi)), sid.SV / (sid.DV * (yma - ymi)))
-        ku, kv = sid.DU * rat, sid.DV * rat
-      end
+    if(xmi) then local xmd, ymd = (xmi + xma) / 2, (ymi + yma) / 2
       local function Add(pos) table.insert(tri, {pos = pos, normal = nor,
-        u = (sid and sid.U or 0) + ku * (pos:Dot(vx) - xmd),
-        v = (sid and sid.V or 0) + kv * (pos:Dot(vy) - ymd)}) end
+        u = gnDENS * pos:Dot(vx), v = gnDENS * pos:Dot(vy)}) end
       for _, pol in ipairs(set) do
         for cnt = 2, #pol - 1 do Add(pol[1]); Add(pol[cnt]); Add(pol[cnt + 1]) end end
-      local cap = {Mesh = Mesh(), Tri = tri, Pos = vx * xmd + vy * ymd + fac.Nor * (fac.Dis - fac.Nor:Dot(self:GetShapeCenter())), Nor = nor}
+      local cap = {Mesh = Mesh(), Pos = vx * xmd + vy * ymd + fac.Nor * (fac.Dis - fac.Nor:Dot(self:GetShapeCenter())), Nor = nor}
       cap.Mesh:BuildFromTriangles(tri); table.insert(self.meCap, cap)
     end
   end; return self:UpdateBody(mod)
 end
 
 --[[
- * Material may be changed by the player at any time
-]]
-function ENT:GetCapMaterial()
-  local nam = self:GetMaterial()
-  if(nam == "") then nam = (self.meSide and self.meSide.Mat or self:GetMaterials()[1] or "") end
-  if(self.meCapName ~= nam) then self.meCapName, self.meCapMat = nam, GetFill(nam) end
-  return self.meCapMat
-end
-
---[[
- * Returns the light received by the cut. The entity color is also applied
+ * Returns the light received by the cut
 ]]
 function ENT:GetCapLight(cap)
   local tim = CurTime(); if(tim < (cap.Time or 0)) then return cap.Light end
   local pos = self:LocalToWorld(cap.Pos + cap.Nor)
-  local vec, col = render.ComputeLighting(pos, self:LocalToWorld(cap.Pos + cap.Nor * 2) - pos), self:GetColor()
-  local function Get(val, tin) return (math.Clamp(val, 0.01, 1) ^ (1 / 2.2)) * tin / 255 end
-  cap.Light = Vector(Get(vec.x, col.r), Get(vec.y, col.g), Get(vec.z, col.b))
+  local vec = render.ComputeLighting(pos, self:LocalToWorld(cap.Pos + cap.Nor * 2) - pos)
+  local function Get(val) return math.Clamp(val, 0.01, 1) ^ (1 / 2.2) end
+  cap.Light = Vector(Get(vec.x), Get(vec.y), Get(vec.z))
   cap.Time = tim + 0.1; return cap.Light
 end
 
@@ -281,6 +229,15 @@ function ENT:UpdateRender()
   return self
 end
 
+function ENT:DrawCap()
+  if(not self.meCap) then return end; local mat = GetFill()
+  cam.PushModelMatrix(self:GetWorldTransformMatrix())
+  for _, cap in ipairs(self.meCap) do
+    mat:SetVector("$color", self:GetCapLight(cap))
+    render.SetMaterial(mat); cap.Mesh:Draw()
+  end; cam.PopModelMatrix()
+end
+
 function ENT:Draw()
   local pln = self.mePlanes
   if(not pln) then return end
@@ -291,7 +248,7 @@ function ENT:Draw()
       for idx = 2, #self.meBody do local dat = self.meBody[idx]
         render.SetMaterial(self:GetBodyMaterial(dat)); dat.Mesh:Draw()
       end; cam.PopModelMatrix()
-    end; return
+    end; return self:DrawCap()
   end
   local old = render.EnableClipping(true)
   for idx = 1, #pln do local nor = Vector(pln[idx][1])
@@ -299,12 +256,5 @@ function ENT:Draw()
     render.PushCustomClipPlane(nor, nor:Dot(pos))
   end; self:DrawModel()
   for idx = 1, #pln do render.PopCustomClipPlane() end
-  render.EnableClipping(old)
-  if(not self.meCap) then return end
-  local mat = self:GetCapMaterial()
-  cam.PushModelMatrix(self:GetWorldTransformMatrix())
-  for _, cap in ipairs(self.meCap) do
-    mat:SetVector("$color", self:GetCapLight(cap))
-    render.SetMaterial(mat); cap.Mesh:Draw()
-  end; cam.PopModelMatrix()
+  render.EnableClipping(old); self:DrawCap()
 end

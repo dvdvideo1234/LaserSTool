@@ -78,9 +78,9 @@ function ENT:UpdateShape()
     for cnt = 1, #shp[idx] do table.insert(con, shp[idx][cnt] - cen) end end
   for idx = 1, #pln do pln[idx][2] = pln[idx][2] - pln[idx][1]:Dot(cen) end; shp = new
   self:SetSolid(SOLID_VPHYSICS)
-  LaserLib.CutLog("Physics: Start. Convexes %d with up to %d points", LaserLib.GetShapeInfo(shp))
+  LaserLib.Log("Cutter: Physics: Start. Convexes %d with up to %d points", LaserLib.GetShapeInfo(shp))
   if(not self:PhysicsInitMultiConvex(shp, mat)) then return self end
-  LaserLib.CutLog("Physics: Done")
+  LaserLib.Log("Cutter: Physics: Done")
   self:SetMoveType(MOVETYPE_VPHYSICS)
   self:EnableCustomCollisions(true) -- Traces must hit the new shape
   self:SetCollisionBounds(vmi - cen, vma - cen)

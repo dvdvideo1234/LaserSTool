@@ -26,7 +26,6 @@ local gnOUT = 0.5  -- Forget the beam when it is missing for this long
 
 local gnMAX = 10000000 -- Maximum loop cycles for one cut. Reaching it raises an error
 local gnCNT = nil      -- The remaining loop cycles. They are not counted when missing
-local cvLOGS = LaserLib.GetData("CUTSLOGS")
 
 --[[
  * Counts the loop cycles and raises an error when there are too many of them
@@ -49,22 +48,11 @@ function LaserLib.CutGuard(ent, nam, fnc, ...)
   local old = gnCNT; gnCNT = gnMAX
   local res = {pcall(fnc, ...)}
   local use = gnMAX - gnCNT; gnCNT = old
-  LaserLib.CutLog("%s: %s. Used %d cycles", nam, (res[1] and "Done" or "ERROR"), use)
+  LaserLib.Log("Cutter: %s: %s. Used %d cycles", nam, (res[1] and "Done" or "ERROR"), use)
   if(not res[1]) then
-    LaserLib.CutLog("%s", tostring(res[2]))
+    LaserLib.Log("Cutter: %s", tostring(res[2]))
     ErrorNoHaltWithStack(("LaserLib cutting: [%s] [%s] %s"):format(nam, tostring(ent:GetModel()), tostring(res[2])))
   end; return unpack(res, 1, 3)
-end
-
---[[
- * Writes a message in the log. The file is closed after every
- * message, so the last one is available even when the game hangs
-]]
-function LaserLib.CutLog(fmt, ...)
-  if(not cvLOGS:GetBool()) then return end
-  file.CreateDir("laseremitter")
-  file.Append("laseremitter/cutter_"..(SERVER and "sv" or "cl")..".txt",
-    ("[%.4f] "):format(SysTime())..fmt:format(...).."\n")
 end
 
 --[[
@@ -597,6 +585,7 @@ util.AddNetworkString(gsMARK)
 local gsCLASS  = "gmod_laser_piece"
 local cvMAXCUT = LaserLib.GetData("MAXPCUTS")
 local cvSPEED  = LaserLib.GetData("CUTSPEED")
+local cvMESH   = LaserLib.GetData("CUTSMESH")
 
 --[[
  * Checks whenever the entity can be cut by the player
@@ -639,7 +628,7 @@ function LaserLib.CutEntity(ent, nor, dis, ply, wid, crv)
       else local sgn = (idx == 1) and 1 or -1; local vec, len = nor * sgn, gap + dis * sgn
         set[idx], new = LaserLib.AddPlane(str, vec, len + vec:Dot(cen)), LaserLib.CutShape(shp, vec, len)
       end
-      LaserLib.CutLog("Side %d: Gap %.2f. Text %d. Convexes %d with up to %d points", idx, gap, #set[idx], LaserLib.GetShapeInfo(new))
+      LaserLib.Log("Cutter: Side %d: Gap %.2f. Text %d. Convexes %d with up to %d points", idx, gap, #set[idx], LaserLib.GetShapeInfo(new))
       if(#set[idx] > gnTXT) then return end
       if(#new == 0) then if(gap <= gnGAP) then return end; set = nil; break end
     end
@@ -815,19 +804,24 @@ function LaserLib.CutFinish(ent, smp, pts, are)
 end
 
 --[[
- * Finds what the beam has passed and cuts the target when the work is enough
+ * Finds the path which the beam has passed through the target
+ * Cuts the target only when the beam has worked long enough
+ * target > Entity which the beam has just left
+ * smp    > Information collected while the beam was on the target
 ]]
 local function CutTarget(target, smp)
   local shp = LaserLib.GetShape(target); if(not shp) then return end
-  LaserLib.CutLog("Start %s: Beams %d. Convexes %d with up to %d points", target:GetModel(), #smp.Path, LaserLib.GetShapeInfo(shp))
+  LaserLib.Log("Cutter: Start %s: Beams %d. Convexes %d with up to %d points", target:GetModel(), #smp.Path, LaserLib.GetShapeInfo(shp))
   local nor, dis, are; table.insert(smp.Path, {smp.Pos, smp.Aim})
   local crv, pts = LaserLib.GetCurve(shp, smp)
-  LaserLib.CutLog("Path: Points %d. %s", (pts and #pts or 0), (crv and "Passes trough" or "Stops inside"))
+  LaserLib.Log("Cutter: Path: Points %d. %s", (pts and #pts or 0), (crv and "Passes trough" or "Stops inside"))
+  if(not cvMESH:GetBool()) then crv = nil -- Use only the first and the last beam
+    pts = pts and {pts[1], pts[#pts]} or {smp.Org, smp.Pos} end
   if(pts and #pts == 2) then nor, dis = LaserLib.CutFind(shp, smp) end
   if(nor) then crv, are = nil, LaserLib.GetPolygonArea(LaserLib.CutSection(shp, nor, dis))
   elseif(crv) then are = 0; LaserLib.SetCurve(crv)
     for idx = 1, #crv.Set do are = are + LaserLib.GetPolygonArea(LaserLib.CutStrip(shp, crv.Set[idx])) end end
-  if(not are) then return end; LaserLib.CutLog("Area %.1f. Work %.1f", are, smp.Work)
+  if(not are) then return end; LaserLib.Log("Cutter: Area %.1f. Work %.1f. Using %s", are, smp.Work, (crv and "path" or "plane"))
   if(LaserLib.CutFinish(target, smp, pts, are)) then
     LaserLib.CutEntity(target, nor, dis, smp.Ply, smp.Wid, crv) end
 end
